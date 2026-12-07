@@ -11,12 +11,14 @@ workspacesRouter.use(requireSession);
 
 const createWorkspaceSchema = z.object({
   name: z.string().trim().min(1).max(120),
+  /** Optional: derived from the name when omitted. */
   slug: z
     .string()
     .trim()
     .min(2)
     .max(80)
-    .regex(/^[a-z0-9-]+$/),
+    .regex(/^[a-z0-9-]+$/)
+    .optional(),
   icon: z.string().trim().max(16).optional(),
   isPersonal: z.boolean().optional().default(true),
 });
@@ -63,14 +65,26 @@ workspacesRouter.post(
 
       const ownerColumn = scope.mode === 'guest' ? 'guest_session_id' : 'owner_id';
       const ownerValue = scope.mode === 'guest' ? scope.guestSessionId : scope.userId;
-      const normalizedSlug = normalizeWorkspaceSlug(input.slug);
+      // 72 leaves room for the "-2".."-50" suffix appended below.
+      const baseSlug = normalizeWorkspaceSlug(input.slug ?? input.name).slice(0, 72);
 
-      const conflict = await query<{ id: string }>(
-        `SELECT id FROM workspaces WHERE slug = $1 AND ${ownerColumn} = $2`,
-        [normalizedSlug, ownerValue],
-      );
-      if (conflict.rows[0]) {
-        throw new HttpError(409, 'A workspace with this slug already exists');
+      // Same-name workspaces are a normal flow, so fall back to a numeric suffix.
+      let normalizedSlug = baseSlug;
+      let slugFree = false;
+      for (let attempt = 1; attempt <= 50; attempt++) {
+        normalizedSlug =
+          attempt === 1 ? baseSlug : `${baseSlug}-${attempt}`;
+        const conflict = await query<{ id: string }>(
+          `SELECT id FROM workspaces WHERE slug = $1 AND ${ownerColumn} = $2`,
+          [normalizedSlug, ownerValue],
+        );
+        if (!conflict.rows[0]) {
+          slugFree = true;
+          break;
+        }
+      }
+      if (!slugFree) {
+        throw new HttpError(409, 'Could not find a unique slug for this workspace');
       }
 
       const result = await query(

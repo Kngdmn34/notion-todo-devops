@@ -26,6 +26,7 @@ export interface WorkspacePage {
   description: string;
   accessRole: AccessRole;
   sharedCount?: number;
+  slug?: string;
 }
 
 export interface SessionState {

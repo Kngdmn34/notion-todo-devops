@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { AuthGuestModal } from "@/components/AuthGuestModal";
+import { CreateWorkspaceModal } from "@/components/CreateWorkspaceModal";
 import { Sidebar } from "@/components/Sidebar";
 import { TaskBoardView } from "@/components/TaskBoardView";
 import { TaskListView } from "@/components/TaskListView";
@@ -11,6 +12,7 @@ import { TopBar } from "@/components/TopBar";
 import {
   checkBackendHealth,
   createRemoteGuestSession,
+  createWorkspace,
   fetchTasks,
   fetchWorkspaces,
   syncTaskCreate,
@@ -165,6 +167,7 @@ export function NotionTodoWorkspace() {
   const [searchQuery, setSearchQuery] = useState("");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [createWsOpen, setCreateWsOpen] = useState(false);
   const [session, setSession] = useState<SessionState>(DEFAULT_SESSION);
   const [health, setHealth] = useState<BackendHealth>({
     reachable: false,
@@ -244,6 +247,7 @@ export function NotionTodoWorkspace() {
           icon: w.icon ?? "📝",
           description: "Synced workspace.",
           accessRole: session.mode === "authenticated" ? "owner" : "guest",
+          slug: w.slug,
         }))
       );
       setActiveWorkspaceId((current) =>
@@ -420,14 +424,30 @@ export function NotionTodoWorkspace() {
   );
 
   const handleCreateWorkspace = () => {
-    const count = workspaces.length + 1;
+    setCreateWsOpen(true);
+  };
+
+  const handleConfirmCreateWorkspace = async (
+    name: string,
+    icon: string
+  ): Promise<void> => {
+    const now = new Date().toISOString();
     const created: WorkspacePage = {
       id: `ws_${Date.now()}`,
-      name: `Untitled List ${count}`,
-      icon: "📄",
+      name,
+      icon,
       description: "New Notion-style task workspace page.",
       accessRole: "owner",
     };
+
+    if (health.reachable) {
+      const remote = await createWorkspace(name, icon, session);
+      if (remote) {
+        created.id = remote.id;
+        created.slug = remote.slug;
+      }
+    }
+
     setWorkspaces((prev) => [...prev, created]);
     setActiveWorkspaceId(created.id);
   };
@@ -543,6 +563,12 @@ export function NotionTodoWorkspace() {
           onClose={() => setAuthModalOpen(false)}
           session={session}
           onSessionChange={setSession}
+        />
+
+        <CreateWorkspaceModal
+          open={createWsOpen}
+          onClose={() => setCreateWsOpen(false)}
+          onCreate={handleConfirmCreateWorkspace}
         />
       </motion.div>
     </div>

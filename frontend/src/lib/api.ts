@@ -319,3 +319,26 @@ export async function syncTaskDelete(
     return false;
   }
 }
+
+export async function createWorkspace(
+  name: string,
+  icon: string,
+  auth?: SessionAuth
+): Promise<RemoteWorkspace | null> {
+  try {
+    const res = await fetchWithTimeout(`${ENV.apiUrl}/workspaces`, {
+      method: "POST",
+      headers: authHeaders(auth),
+      body: JSON.stringify({ name, icon, isPersonal: false }),
+    });
+    if (!res.ok) {
+      const detail = await res.text().catch(() => "");
+      throw new Error(detail || `Workspace create failed (HTTP ${res.status}).`);
+    }
+    const data = (await res.json()) as { workspace?: RemoteWorkspace };
+    return data.workspace ?? null;
+  } catch (err) {
+    if (err instanceof Error) throw err;
+    throw new Error("Could not reach the backend to create this workspace.");
+  }
+}
