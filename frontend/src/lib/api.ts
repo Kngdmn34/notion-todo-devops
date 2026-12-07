@@ -166,6 +166,7 @@ interface ApiTaskPayload {
   position?: number;
   createdAt?: string;
   updatedAt?: string;
+  isArchived?: boolean;
 }
 
 function normalizeRemoteTask(
@@ -199,6 +200,7 @@ function normalizeRemoteTask(
     createdAt: raw.createdAt ?? now,
     updatedAt: raw.updatedAt ?? now,
     syncState: "synced",
+    isArchived: raw.isArchived === true || raw.status === "archived",
   };
 }
 
@@ -221,7 +223,9 @@ export async function fetchTasks(
 ): Promise<TaskItem[] | null> {
   try {
     const res = await fetchWithTimeout(
-      `${ENV.apiUrl}/tasks?workspaceId=${encodeURIComponent(workspaceId)}`,
+      `${ENV.apiUrl}/tasks?workspaceId=${encodeURIComponent(
+        workspaceId
+      )}&includeArchived=true`,
       {
         method: "GET",
         headers: authHeaders(auth),

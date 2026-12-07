@@ -1,7 +1,7 @@
 export type TaskStatus = "todo" | "in_progress" | "done";
 export type TaskPriority = "low" | "medium" | "high" | "urgent";
 export type ViewMode = "list" | "board" | "table";
-export type SmartFilter = "all" | "active" | "urgent" | "completed";
+export type SmartFilter = "all" | "active" | "urgent" | "completed" | "archived";
 export type AccessRole = "owner" | "editor" | "viewer" | "guest";
 
 export interface TaskItem {
@@ -17,6 +17,7 @@ export interface TaskItem {
   createdAt: string;
   updatedAt: string;
   syncState?: "synced" | "pending" | "local";
+  isArchived?: boolean;
 }
 
 export interface WorkspacePage {
