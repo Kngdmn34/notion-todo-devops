@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:19.0
+    image: postgres:17-alpine
     ports:
       - "127.0.0.1:5432:5432"   # not exposed publicly; backends reach via Docker network
     environment:
@@ -56,11 +56,11 @@ services:
       REDIS_URL: redis://redis:6379
       REDIS_HOST: redis
       DB_SECRET_ARN: ${DB_SECRET_ARN:?set in infra/.env}
-      FLOCI_ENDPOINT: http://host.docker.internal:4566
-      AWS_ENDPOINT_URL: http://host.docker.internal:4566
-      AWS_ENDPOINT_URL_S3: http://host.docker.internal:4566
-      AWS_ENDPOINT_URL_SECRETSMANAGER: http://host.docker.internal:4566
-      AWS_ENDPOINT_URL_SSM: http://host.docker.internal:4566
+      FLOCI_ENDPOINT: http://floci:4566
+      AWS_ENDPOINT_URL: http://floci:4566
+      AWS_ENDPOINT_URL_S3: http://floci:4566
+      AWS_ENDPOINT_URL_SECRETSMANAGER: http://floci:4566
+      AWS_ENDPOINT_URL_SSM: http://floci:4566
       AWS_REGION: ${AWS_REGION:-us-east-1}
     depends_on:
       postgres:
@@ -87,22 +87,26 @@ services:
         max-size: "10m"
         max-file: "3"
 
-  backend-2:
-    <<: *backend
-    ports:
-      - "127.0.0.1:4001:4000"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+    environment:
+      NODE_ENV: production
+      NEXT_PUBLIC_API_URL: http://nginx:80/api/v1
+      NEXT_PUBLIC_APP_NAME: Notion Todo
+      NEXT_TELEMETRY_DISABLED: 1
+      PORT: "3000"
+      HOSTNAME: "0.0.0.0"
+    expose:
+      - "3000"
     restart: always
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:4000/health"]
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/api/health"]
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 10s
+      start_period: 15s
     deploy:
       resources:
         limits:
@@ -117,22 +121,39 @@ services:
   nginx:
     image: nginx:1.27-alpine
     ports:
-      - "80:80"                 # HTTP — redirect to HTTPS
-      - "443:443"               # HTTPS
+      - "80:80"                 # HTTP only — Cloudflare Tunnel handles HTTPS
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-      - certbot-etc:/etc/letsencrypt:ro
-      - certbot-var:/var/lib/letsencrypt:ro
     depends_on:
       backend-1:
         condition: service_healthy
-      backend-2:
+      frontend:
         condition: service_healthy
     restart: always
     deploy:
       resources:
         limits:
           memory: 128M
+          cpus: "0.25"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    environment:
+      - TUNNEL_TOKEN=${CLOUDFLARE_TOKEN:-placeholder-token-not-set}
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TOKEN}
+    depends_on:
+      nginx:
+        condition: service_healthy
+    restart: always
+    deploy:
+      resources:
+        limits:
+          memory: 256M
           cpus: "0.25"
     logging:
       driver: json-file

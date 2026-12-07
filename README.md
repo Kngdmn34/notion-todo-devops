@@ -50,8 +50,9 @@ curl -I https://yourdomain.com/health
 Services exposed publicly: **Nginx only** (ports 80 + 443). Postgres, Redis, and Floci bind to `127.0.0.1` only and are reached by backends over the internal Docker network. Let's Encrypt handles HTTPS via Certbot.
 
 ### Free ($0) hosting options
+
+- **Home server + Cloudflare Tunnel** (recommended for your case) — run on spare hardware at home; Cloudflare Tunnel exposes it publicly with **no open router ports, no credit card, truly $0**. See `scripts/deploy_home.sh` and `infra/.env.example` for setup steps.
 - **Oracle Cloud Free Tier** — 4 OCPU ARM + 24 GB RAM, always free (credit card required for identity verification, not charged).
-- **Home server + Cloudflare Tunnel** — run on spare hardware at home; Cloudflare Tunnel exposes it publicly with no open router ports (truly $0, no credit card).
 
 ## Architecture Overview
 
