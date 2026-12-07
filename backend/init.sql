@@ -1,0 +1,18 @@
+CREATE TABLE IF NOT EXISTS users (
+  id UUID PRIMARY KEY,
+  username VARCHAR(255) NOT NULL,
+  email VARCHAR(255) UNIQUE NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS workspaces (
+  id UUID PRIMARY KEY,
+  name VARCHAR(255) NOT NULL,
+  owner_id UUID REFERENCES users(id)
+);
+
+CREATE TABLE IF NOT EXISTS tasks (
+  id UUID PRIMARY KEY,
+  workspace_id UUID REFERENCES workspaces(id),
+  title VARCHAR(255) NOT NULL,
+  status VARCHAR(50) NOT NULL
+);

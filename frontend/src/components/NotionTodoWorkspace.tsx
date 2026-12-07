@@ -1,0 +1,550 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { motion } from "framer-motion";
+import { AuthGuestModal } from "@/components/AuthGuestModal";
+import { Sidebar } from "@/components/Sidebar";
+import { TaskBoardView } from "@/components/TaskBoardView";
+import { TaskListView } from "@/components/TaskListView";
+import { TaskTableView } from "@/components/TaskTableView";
+import { TopBar } from "@/components/TopBar";
+import {
+  checkBackendHealth,
+  createRemoteGuestSession,
+  fetchTasks,
+  fetchWorkspaces,
+  syncTaskCreate,
+  syncTaskDelete,
+  syncTaskUpdate,
+} from "@/lib/api";
+import type {
+  BackendHealth,
+  SessionState,
+  SmartFilter,
+  TaskItem,
+  TaskPriority,
+  ViewMode,
+  WorkspacePage,
+} from "@/types/todo";
+
+const STORAGE_KEY = "notion_todo_workspace_v1";
+
+const DEFAULT_WORKSPACES: WorkspacePage[] = [
+  {
+    id: "ws-roadmap",
+    name: "Product Launch",
+    icon: "🚀",
+    description:
+      "Notion-inspired collaborative to-do list with optimistic updates and guest access.",
+    accessRole: "owner",
+    sharedCount: 3,
+  },
+  {
+    id: "ws-inbox",
+    name: "Personal Inbox",
+    icon: "📝",
+    description: "Quick daily tasks, inline notes, and priority triage.",
+    accessRole: "owner",
+  },
+  {
+    id: "ws-guest",
+    name: "Shared Guest Board",
+    icon: "🔗",
+    description: "Publicly shareable workspace scoped by guest session tokens.",
+    accessRole: "guest",
+    sharedCount: 5,
+  },
+];
+
+const DEFAULT_TASKS: TaskItem[] = [
+  {
+    id: "task-1",
+    workspaceId: "ws-roadmap",
+    title: "Wire local Floci AWS emulation endpoints (127.0.0.1:4566)",
+    notes: "Use 127.0.0.1 instead of localhost for RDS, Redis, Secrets Manager.",
+    status: "done",
+    priority: "high",
+    tags: ["infra", "floci"],
+    position: 0,
+    createdAt: "2026-12-04T10:00:00.000Z",
+    updatedAt: "2026-12-04T10:00:00.000Z",
+    syncState: "local",
+  },
+  {
+    id: "task-2",
+    workspaceId: "ws-roadmap",
+    title: "Build Notion-inspired minimal task blocks with inline editing",
+    notes: "Click any task title to edit inline, or drag the handle to reorder.",
+    status: "in_progress",
+    priority: "urgent",
+    dueDate: "2026-12-06",
+    tags: ["frontend", "ui"],
+    position: 1,
+    createdAt: "2026-12-04T10:05:00.000Z",
+    updatedAt: "2026-12-04T10:05:00.000Z",
+    syncState: "local",
+  },
+  {
+    id: "task-3",
+    workspaceId: "ws-roadmap",
+    title: "Connect PostgreSQL + Redis guest session endpoints",
+    notes: "Sync /api/v1/auth, /api/v1/guest/sessions, and /api/v1/tasks.",
+    status: "todo",
+    priority: "high",
+    dueDate: "2026-12-08",
+    tags: ["backend", "postgres"],
+    position: 2,
+    createdAt: "2026-12-04T10:10:00.000Z",
+    updatedAt: "2026-12-04T10:10:00.000Z",
+    syncState: "local",
+  },
+  {
+    id: "task-4",
+    workspaceId: "ws-inbox",
+    title: "Review rate-limiting thresholds for 10k concurrent users",
+    status: "todo",
+    priority: "medium",
+    tags: ["redis", "scale"],
+    position: 0,
+    createdAt: "2026-12-04T10:15:00.000Z",
+    updatedAt: "2026-12-04T10:15:00.000Z",
+    syncState: "local",
+  },
+  {
+    id: "task-5",
+    workspaceId: "ws-guest",
+    title: "Test read/write guest link permissions in incognito",
+    status: "todo",
+    priority: "low",
+    tags: ["guest-access"],
+    position: 0,
+    createdAt: "2026-12-04T10:20:00.000Z",
+    updatedAt: "2026-12-04T10:20:00.000Z",
+    syncState: "local",
+  },
+];
+
+const DEFAULT_SESSION: SessionState = {
+  mode: "guest",
+  id: "guest_local_preview",
+  displayName: "Guest Explorer",
+};
+
+const pageVariants = {
+  hidden: { opacity: 0, y: 10 },
+  visible: { opacity: 1, y: 0, transition: { duration: 0.3, ease: "easeOut" } },
+} as const;
+
+const itemVariants = {
+  hidden: { opacity: 0, y: 8 },
+  visible: {
+    opacity: 1,
+    y: 0,
+    transition: { type: "spring", stiffness: 300, damping: 22 },
+  },
+};
+
+const listItemVariants = {
+  hidden: { opacity: 0, x: -8 },
+  visible: {
+    opacity: 1,
+    x: 0,
+    transition: { type: "spring", stiffness: 400, damping: 24 },
+  },
+};
+
+export function NotionTodoWorkspace() {
+  const [workspaces, setWorkspaces] =
+    useState<WorkspacePage[]>(DEFAULT_WORKSPACES);
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>(
+    DEFAULT_WORKSPACES[0].id
+  );
+  const [tasks, setTasks] = useState<TaskItem[]>(DEFAULT_TASKS);
+  const [viewMode, setViewMode] = useState<ViewMode>("list");
+  const [smartFilter, setSmartFilter] = useState<SmartFilter>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [session, setSession] = useState<SessionState>(DEFAULT_SESSION);
+  const [health, setHealth] = useState<BackendHealth>({
+    reachable: false,
+    statusText: "Checking API...",
+    checkedAt: "",
+  });
+  const [hydrated, setHydrated] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.innerWidth < 640) {
+      setSidebarCollapsed(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved) as {
+          tasks?: TaskItem[];
+          workspaces?: WorkspacePage[];
+          session?: SessionState;
+        };
+        if (parsed.tasks?.length) setTasks(parsed.tasks);
+        if (parsed.workspaces?.length) setWorkspaces(parsed.workspaces);
+        if (parsed.session) setSession(parsed.session);
+      }
+    } catch {
+    }
+    setHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ tasks, workspaces, session })
+      );
+    } catch {
+    }
+  }, [tasks, workspaces, session, hydrated]);
+
+  const refreshHealth = useCallback(async () => {
+    const status = await checkBackendHealth();
+    setHealth(status);
+  }, []);
+
+  useEffect(() => {
+    refreshHealth();
+  }, [refreshHealth]);
+
+  useEffect(() => {
+    if (!health.reachable) return;
+    if (session.token) return;
+    let cancelled = false;
+    void createRemoteGuestSession().then((remote) => {
+      if (cancelled || !remote) return;
+      setSession((prev) => (prev.token ? prev : remote));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [health.reachable, session.token]);
+
+  useEffect(() => {
+    if (!health.reachable) return;
+    if (!session.token) return;
+    let cancelled = false;
+    void fetchWorkspaces(session).then((remoteWorkspaces) => {
+      if (cancelled || remoteWorkspaces === null) return;
+      if (remoteWorkspaces.length === 0) return;
+      setWorkspaces(
+        remoteWorkspaces.map((w) => ({
+          id: w.id,
+          name: w.name,
+          icon: w.icon ?? "📝",
+          description: "Synced workspace.",
+          accessRole: session.mode === "authenticated" ? "owner" : "guest",
+        }))
+      );
+      setActiveWorkspaceId((current) =>
+        remoteWorkspaces.some((w) => w.id === current)
+          ? current
+          : remoteWorkspaces[0].id
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [health.reachable, session]);
+
+  useEffect(() => {
+    if (!health.reachable) return;
+    if (!session.token) return;
+    let cancelled = false;
+    void fetchTasks(activeWorkspaceId, session).then((remoteTasks) => {
+      if (cancelled || remoteTasks === null) return;
+      setTasks((prev) => [
+        ...prev.filter((item) => item.workspaceId !== activeWorkspaceId),
+        ...remoteTasks,
+      ]);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [health.reachable, activeWorkspaceId, session]);
+
+  const activeWorkspace = useMemo(
+    () =>
+      workspaces.find((w) => w.id === activeWorkspaceId) || workspaces[0],
+    [workspaces, activeWorkspaceId]
+  );
+
+  const workspaceTasks = useMemo(
+    () =>
+      tasks
+        .filter((t) => t.workspaceId === activeWorkspace.id)
+        .sort((a, b) => a.position - b.position),
+    [tasks, activeWorkspace.id]
+  );
+
+  const counts = useMemo(
+    () => ({
+      all: workspaceTasks.length,
+      active: workspaceTasks.filter((t) => t.status !== "done").length,
+      urgent: workspaceTasks.filter(
+        (t) => t.priority === "urgent" || t.priority === "high"
+      ).length,
+      completed: workspaceTasks.filter((t) => t.status === "done").length,
+    }),
+    [workspaceTasks]
+  );
+
+  const visibleTasks = useMemo(() => {
+    return workspaceTasks.filter((t) => {
+      if (smartFilter === "active" && t.status === "done") return false;
+      if (
+        smartFilter === "urgent" &&
+        t.priority !== "urgent" &&
+        t.priority !== "high"
+      ) {
+        return false;
+      }
+      if (smartFilter === "completed" && t.status !== "done") return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const hay = `${t.title} ${t.notes ?? ""} ${t.tags.join(" ")}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [workspaceTasks, smartFilter, searchQuery]);
+
+  const handleAddTask = useCallback(
+    (title: string, priority: TaskPriority = "medium") => {
+      const now = new Date().toISOString();
+      const newTask: TaskItem = {
+        id: `task_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        workspaceId: activeWorkspace.id,
+        title,
+        status: "todo",
+        priority,
+        tags: [],
+        position: workspaceTasks.length,
+        createdAt: now,
+        updatedAt: now,
+        syncState: health.reachable ? "pending" : "local",
+      };
+
+      setTasks((prev) => [...prev, newTask]);
+
+      if (health.reachable) {
+        void syncTaskCreate(newTask, session).then((createdTask) => {
+          setTasks((prev) =>
+            prev.map((item) =>
+              item.id === newTask.id
+                ? createdTask ?? { ...item, syncState: "local" }
+                : item
+            )
+          );
+        });
+      }
+    },
+    [activeWorkspace.id, workspaceTasks.length, health.reachable, session]
+  );
+
+  const handleUpdateTask = useCallback(
+    (id: string, patch: Partial<TaskItem>) => {
+      const now = new Date().toISOString();
+      setTasks((prev) =>
+        prev.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                ...patch,
+                updatedAt: now,
+                syncState: health.reachable ? "pending" : "local",
+              }
+            : item
+        )
+      );
+
+      if (health.reachable) {
+        void syncTaskUpdate(id, patch, session).then((ok) => {
+          setTasks((prev) =>
+            prev.map((item) =>
+              item.id === id
+                ? { ...item, syncState: ok ? "synced" : "local" }
+                : item
+            )
+          );
+        });
+      }
+    },
+    [health.reachable, session]
+  );
+
+  const handleDeleteTask = useCallback(
+    (id: string) => {
+      setTasks((prev) => prev.filter((item) => item.id !== id));
+      if (health.reachable) {
+        void syncTaskDelete(id, session);
+      }
+    },
+    [health.reachable, session]
+  );
+
+  const handleReorderTask = useCallback(
+    (draggedId: string, targetId: string) => {
+      setTasks((prev) => {
+        const current = prev
+          .filter((t) => t.workspaceId === activeWorkspace.id)
+          .sort((a, b) => a.position - b.position);
+        const others = prev.filter((t) => t.workspaceId !== activeWorkspace.id);
+
+        const fromIdx = current.findIndex((t) => t.id === draggedId);
+        const toIdx = current.findIndex((t) => t.id === targetId);
+        if (fromIdx === -1 || toIdx === -1) return prev;
+
+        const next = [...current];
+        const [moved] = next.splice(fromIdx, 1);
+        next.splice(toIdx, 0, moved);
+
+        const reindexed = next.map((item, idx) => ({
+          ...item,
+          position: idx,
+        }));
+        return [...others, ...reindexed];
+      });
+    },
+    [activeWorkspace.id]
+  );
+
+  const handleCreateWorkspace = () => {
+    const count = workspaces.length + 1;
+    const created: WorkspacePage = {
+      id: `ws_${Date.now()}`,
+      name: `Untitled List ${count}`,
+      icon: "📄",
+      description: "New Notion-style task workspace page.",
+      accessRole: "owner",
+    };
+    setWorkspaces((prev) => [...prev, created]);
+    setActiveWorkspaceId(created.id);
+  };
+
+  return (
+    <div className="app-canvas flex h-screen w-full overflow-hidden text-[#37352f]">
+      <motion.div
+        initial="hidden"
+        animate="visible"
+        variants={pageVariants}
+        className="flex h-screen w-full"
+      >
+        <Sidebar
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={() => setSidebarCollapsed(true)}
+          workspaces={workspaces}
+          activeWorkspaceId={activeWorkspace.id}
+          onSelectWorkspace={setActiveWorkspaceId}
+          onCreateWorkspace={handleCreateWorkspace}
+          smartFilter={smartFilter}
+          onSelectSmartFilter={setSmartFilter}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          session={session}
+          onOpenAuthModal={() => setAuthModalOpen(true)}
+          counts={counts}
+        />
+
+        <div className="flex min-w-0 flex-1 flex-col">
+          <TopBar
+            sidebarCollapsed={sidebarCollapsed}
+            onExpandSidebar={() => setSidebarCollapsed(false)}
+            workspace={activeWorkspace}
+            viewMode={viewMode}
+            onChangeViewMode={setViewMode}
+            health={health}
+            onRefreshHealth={refreshHealth}
+            session={session}
+            onOpenAuthModal={() => setAuthModalOpen(true)}
+          />
+
+          <main className="flex-1 overflow-y-auto px-4 py-6 sm:px-6 sm:py-8 md:px-14 lg:px-24">
+            <motion.div
+              initial="hidden"
+              animate="visible"
+              variants={pageVariants}
+              className="mx-auto max-w-4xl"
+            >
+              <div className="mb-6">
+                <div className="mb-2 text-4xl leading-none">
+                  {activeWorkspace.icon}
+                </div>
+                <h1 className="text-3xl font-semibold tracking-tight text-[#37352f]">
+                  {activeWorkspace.name}
+                </h1>
+                <p className="mt-1.5 text-sm text-[#787774]">
+                  {activeWorkspace.description}
+                </p>
+              </div>
+
+              {viewMode === "list" ? (
+                <motion.div
+                  initial="hidden"
+                  animate="visible"
+                  variants={pageVariants}
+                  className="mt-4"
+                >
+                  <TaskListView
+                    tasks={visibleTasks}
+                    onAddTask={handleAddTask}
+                    onUpdateTask={handleUpdateTask}
+                    onDeleteTask={handleDeleteTask}
+                    onReorderTask={handleReorderTask}
+                  />
+                </motion.div>
+              ) : null}
+
+              {viewMode === "board" ? (
+                <motion.div
+                  initial="hidden"
+                  animate="visible"
+                  variants={pageVariants}
+                  className="mt-4"
+                >
+                  <TaskBoardView
+                    tasks={visibleTasks}
+                    onAddTask={(title) => handleAddTask(title)}
+                    onUpdateTask={handleUpdateTask}
+                  />
+                </motion.div>
+              ) : null}
+
+              {viewMode === "table" ? (
+                <motion.div
+                  initial="hidden"
+                  animate="visible"
+                  variants={pageVariants}
+                  className="mt-4"
+                >
+                  <TaskTableView
+                    tasks={visibleTasks}
+                    onUpdateTask={handleUpdateTask}
+                    onDeleteTask={handleDeleteTask}
+                  />
+                </motion.div>
+              ) : null}
+            </motion.div>
+          </main>
+        </div>
+
+        <AuthGuestModal
+          open={authModalOpen}
+          onClose={() => setAuthModalOpen(false)}
+          session={session}
+          onSessionChange={setSession}
+        />
+      </motion.div>
+    </div>
+  );
+}
