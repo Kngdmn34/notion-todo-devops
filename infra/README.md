@@ -57,6 +57,7 @@ downgrade the major version against an existing data directory), `redis:7`,
 
 ## Files
 
-- `docker-compose.yml` — full stack
+- `docker-compose.yml` — dev stack (exposes backend ports 4000/4001 directly for local testing)
+- `docker-compose.prod.yml` — single-server production stack (Nginx + HTTPS, `restart: always`, resource limits, log rotation, Certbot)
 - `nginx/nginx.conf` — load balancer + edge rate limiting
 - `../backend/Dockerfile` — backend image
