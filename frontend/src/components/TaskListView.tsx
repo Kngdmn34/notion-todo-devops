@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { motion } from "framer-motion";
 import {
   Archive,
   ArchiveRestore,
   Calendar,
   Check,
+  CornerDownRight,
   GripVertical,
   Plus,
   Trash2,
@@ -15,7 +16,11 @@ import type { TaskItem, TaskPriority, TaskStatus } from "@/types/todo";
 
 interface TaskListViewProps {
   tasks: TaskItem[];
-  onAddTask: (title: string, priority?: TaskPriority) => void;
+  onAddTask: (
+    title: string,
+    priority?: TaskPriority,
+    parentTaskId?: string
+  ) => void;
   onUpdateTask: (id: string, patch: Partial<TaskItem>) => void;
   onDeleteTask: (id: string) => void;
   onReorderTask: (draggedId: string, targetId: string) => void;
@@ -33,6 +38,9 @@ const STATUS_LABELS: Record<TaskStatus, string> = {
   in_progress: "In Progress",
   done: "Done",
 };
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const itemVariants = {
   hidden: { opacity: 0, y: 8 },
@@ -61,6 +69,8 @@ export function TaskListView({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState("");
   const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [childForId, setChildForId] = useState<string | null>(null);
+  const [childTitle, setChildTitle] = useState("");
 
   const handleQuickCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -103,23 +113,33 @@ export function TaskListView({
         {tasks.map((task) => {
           const isDone = task.status === "done";
           const isEditing = editingId === task.id;
+          const isChild = Boolean(task.parentTaskId);
+          // One level deep, and only synced tasks: a locally created parent
+          // gets a new id when it syncs, which would orphan the child.
+          const canNest = !isChild && task.syncState === "synced";
 
           return (
+            <Fragment key={task.id}>
             <motion.div
-              key={task.id}
               initial="hidden"
               animate="visible"
               exit="exit"
               variants={itemVariants}
-              draggable
+              draggable={!isChild}
               dragConstraints={{ left: 0, right: 0 }}
               onDragStart={() => setDraggedId(task.id)}
               onDragEnd={(event, info) => {
-                if (info?.point && draggedId && draggedId !== task.id) {
+                if (
+                  info?.point &&
+                  draggedId &&
+                  draggedId !== task.id &&
+                  !isChild
+                ) {
                   onReorderTask(draggedId, task.id);
                 }
                 setDraggedId(null);
               }}
+              style={{ marginLeft: `${(task.depth ?? 0) * 24}px` }}
               className="group flex items-start gap-2 rounded-md border border-transparent px-2 py-2 hover:border-[#e9e9e7] hover:bg-[#fbfbfa] transition-colors"
             >
               {/* Drag Handle */}
@@ -244,6 +264,29 @@ export function TaskListView({
                   whileHover={buttonVariants.hover}
                   whileTap={buttonVariants.tap}
                   type="button"
+                  onClick={() => {
+                    setChildForId(task.id);
+                    setChildTitle("");
+                  }}
+                  title="Add sub-task"
+                  // shortcut: a sub-task needs a server-side parent id. A
+                  // locally created task gets a new id when it syncs, which
+                  // would orphan the child. Upgrade by allowing re-parenting
+                  // via PATCH once the API accepts parentTaskId.
+                  className={`rounded p-1 transition-colors ${
+                    canNest
+                      ? "text-[#9b9a97] hover:bg-[#efefed] hover:text-[#37352f]"
+                      : "cursor-not-allowed text-[#e9e9e7]"
+                  }`}
+                  disabled={!canNest}
+                >
+                  <CornerDownRight className="h-3.5 w-3.5" />
+                </motion.button>
+
+                <motion.button
+                  whileHover={buttonVariants.hover}
+                  whileTap={buttonVariants.tap}
+                  type="button"
                   onClick={() =>
                     onUpdateTask(task.id, { isArchived: !task.isArchived })
                   }
@@ -269,6 +312,34 @@ export function TaskListView({
                 </motion.button>
               </div>
             </motion.div>
+
+            {childForId === task.id ? (
+              <motion.form
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const trimmed = childTitle.trim();
+                  if (!trimmed) return;
+                  onAddTask(trimmed, "medium", task.id);
+                  setChildTitle("");
+                }}
+                style={{ marginLeft: `${((task.depth ?? 0) + 1) * 24}px` }}
+                className="flex items-center gap-2 rounded-md border border-[#e9e9e7] bg-[#fbfbfa] px-2.5 py-1.5 focus-within:border-[#2383e2] focus-within:bg-white"
+              >
+                <CornerDownRight className="h-3.5 w-3.5 shrink-0 text-[#9b9a97]" />
+                <input
+                  autoFocus
+                  type="text"
+                  value={childTitle}
+                  onChange={(e) => setChildTitle(e.target.value)}
+                  onBlur={() => setChildForId(null)}
+                  placeholder="New sub-task"
+                  className="flex-1 bg-transparent text-sm text-[#37352f] placeholder:text-[#9b9a97] focus:outline-none"
+                />
+              </motion.form>
+            ) : null}
+            </Fragment>
           );
         })}
       </motion.div>

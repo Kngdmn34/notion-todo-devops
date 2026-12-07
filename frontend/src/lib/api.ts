@@ -167,6 +167,7 @@ interface ApiTaskPayload {
   createdAt?: string;
   updatedAt?: string;
   isArchived?: boolean;
+  parentTaskId?: string | null;
 }
 
 function normalizeRemoteTask(
@@ -201,6 +202,7 @@ function normalizeRemoteTask(
     updatedAt: raw.updatedAt ?? now,
     syncState: "synced",
     isArchived: raw.isArchived === true || raw.status === "archived",
+    parentTaskId: raw.parentTaskId ?? undefined,
   };
 }
 

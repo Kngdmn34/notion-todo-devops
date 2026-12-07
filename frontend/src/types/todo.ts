@@ -18,6 +18,9 @@ export interface TaskItem {
   updatedAt: string;
   syncState?: "synced" | "pending" | "local";
   isArchived?: boolean;
+  parentTaskId?: string;
+  /** Nesting level computed by the workspace view; used for indentation. */
+  depth?: number;
 }
 
 export interface WorkspacePage {

@@ -308,7 +308,7 @@ export function NotionTodoWorkspace() {
   );
 
   const visibleTasks = useMemo(() => {
-    return workspaceTasks.filter((t) => {
+    const filtered = workspaceTasks.filter((t) => {
       if (smartFilter === "archived") return t.isArchived === true;
       if (t.isArchived) return false;
       if (smartFilter === "active" && t.status === "done") return false;
@@ -327,10 +327,37 @@ export function NotionTodoWorkspace() {
       }
       return true;
     });
+
+    // Nest children under their parent. Parents are only settable at creation
+    // time, so the tree is acyclic and this walk always terminates.
+    const byId = new Map(filtered.map((t) => [t.id, t]));
+    const children = new Map<string, TaskItem[]>();
+    const roots: TaskItem[] = [];
+    for (const task of filtered) {
+      if (task.parentTaskId && byId.has(task.parentTaskId)) {
+        const list = children.get(task.parentTaskId) ?? [];
+        list.push(task);
+        children.set(task.parentTaskId, list);
+      } else {
+        roots.push(task);
+      }
+    }
+
+    const ordered: TaskItem[] = [];
+    const push = (task: TaskItem, depth: number) => {
+      ordered.push({ ...task, depth });
+      for (const child of children.get(task.id) ?? []) push(child, depth + 1);
+    };
+    for (const root of roots) push(root, 0);
+    return ordered;
   }, [workspaceTasks, smartFilter, searchQuery]);
 
   const handleAddTask = useCallback(
-    (title: string, priority: TaskPriority = "medium") => {
+    (
+      title: string,
+      priority: TaskPriority = "medium",
+      parentTaskId?: string
+    ) => {
       const now = new Date().toISOString();
       const newTask: TaskItem = {
         id: `task_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -343,6 +370,7 @@ export function NotionTodoWorkspace() {
         createdAt: now,
         updatedAt: now,
         syncState: health.reachable ? "pending" : "local",
+        parentTaskId,
       };
 
       setTasks((prev) => [...prev, newTask]);

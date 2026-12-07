@@ -165,6 +165,16 @@ tasksRouter.post(
 
       const resolvedWorkspaceId = await resolveOwnedWorkspace(input.workspaceId, scope, true);
 
+      if (input.parentTaskId) {
+        const parent = await query<{ id: string }>(
+          `SELECT id FROM tasks WHERE id = $1 AND workspace_id = $2`,
+          [input.parentTaskId, resolvedWorkspaceId],
+        );
+        if (!parent.rows[0]) {
+          throw new HttpError(400, 'Parent task must be in the same workspace');
+        }
+      }
+
       const status = input.done !== undefined && input.status === 'todo'
         ? (input.done ? 'done' : 'todo')
         : input.status;
