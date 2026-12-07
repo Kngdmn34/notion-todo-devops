@@ -2,6 +2,7 @@
 
 import { motion } from "framer-motion";
 import {
+  Archive,
   CheckCircle2,
   ChevronLeft,
   ExternalLink,
@@ -34,6 +35,7 @@ interface SidebarProps {
     active: number;
     urgent: number;
     completed: number;
+    archived: number;
   };
 }
 
@@ -97,6 +99,12 @@ export function Sidebar({
       label: "Completed",
       count: counts.completed,
       icon: <CheckCircle2 className="h-3.5 w-3.5 text-[#0f7b6c]" />,
+    },
+    {
+      id: "archived",
+      label: "Archived",
+      count: counts.archived,
+      icon: <Archive className="h-3.5 w-3.5 text-[#9b9a97]" />,
     },
   ];
 

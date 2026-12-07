@@ -292,19 +292,25 @@ export function NotionTodoWorkspace() {
   );
 
   const counts = useMemo(
-    () => ({
-      all: workspaceTasks.length,
-      active: workspaceTasks.filter((t) => t.status !== "done").length,
-      urgent: workspaceTasks.filter(
-        (t) => t.priority === "urgent" || t.priority === "high"
-      ).length,
-      completed: workspaceTasks.filter((t) => t.status === "done").length,
-    }),
+    () => {
+      const live = workspaceTasks.filter((t) => !t.isArchived);
+      return {
+        all: live.length,
+        active: live.filter((t) => t.status !== "done").length,
+        urgent: live.filter(
+          (t) => t.priority === "urgent" || t.priority === "high"
+        ).length,
+        completed: live.filter((t) => t.status === "done").length,
+        archived: workspaceTasks.filter((t) => t.isArchived).length,
+      };
+    },
     [workspaceTasks]
   );
 
   const visibleTasks = useMemo(() => {
     return workspaceTasks.filter((t) => {
+      if (smartFilter === "archived") return t.isArchived === true;
+      if (t.isArchived) return false;
       if (smartFilter === "active" && t.status === "done") return false;
       if (
         smartFilter === "urgent" &&

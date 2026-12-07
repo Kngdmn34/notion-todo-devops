@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
 import {
+  Archive,
+  ArchiveRestore,
   Calendar,
   Check,
   GripVertical,
@@ -237,6 +239,23 @@ export function TaskListView({
                   <option value="high">high</option>
                   <option value="urgent">urgent</option>
                 </select>
+
+                <motion.button
+                  whileHover={buttonVariants.hover}
+                  whileTap={buttonVariants.tap}
+                  type="button"
+                  onClick={() =>
+                    onUpdateTask(task.id, { isArchived: !task.isArchived })
+                  }
+                  title={task.isArchived ? "Restore task" : "Archive task"}
+                  className="rounded p-1 text-[#9b9a97] hover:bg-[#efefed] hover:text-[#37352f] transition-colors"
+                >
+                  {task.isArchived ? (
+                    <ArchiveRestore className="h-3.5 w-3.5" />
+                  ) : (
+                    <Archive className="h-3.5 w-3.5" />
+                  )}
+                </motion.button>
 
                 <motion.button
                   whileHover={buttonVariants.hover}

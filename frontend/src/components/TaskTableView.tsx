@@ -1,7 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Trash2 } from "lucide-react";
 import type { TaskItem, TaskPriority, TaskStatus } from "@/types/todo";
 
 interface TaskTableViewProps {
@@ -95,6 +95,22 @@ export function TaskTableView({
                 {task.dueDate || "—"}
               </td>
               <td className="px-3 py-2 text-right">
+                <motion.button
+                  whileHover={buttonVariants.hover}
+                  whileTap={buttonVariants.tap}
+                  type="button"
+                  onClick={() =>
+                    onUpdateTask(task.id, { isArchived: !task.isArchived })
+                  }
+                  title={task.isArchived ? "Restore" : "Archive"}
+                  className="rounded p-1 text-[#9b9a97] hover:bg-[#efefed] hover:text-[#37352f] transition-colors"
+                >
+                  {task.isArchived ? (
+                    <ArchiveRestore className="h-3.5 w-3.5" />
+                  ) : (
+                    <Archive className="h-3.5 w-3.5" />
+                  )}
+                </motion.button>
                 <motion.button
                   whileHover={buttonVariants.hover}
                   whileTap={buttonVariants.tap}
