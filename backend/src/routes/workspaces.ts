@@ -1,4 +1,5 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
+import crypto from 'node:crypto';
 import { z } from 'zod';
 import { requireSession } from '../middleware/auth';
 import { HttpError } from '../middleware/errorHandler';
@@ -23,12 +24,46 @@ const createWorkspaceSchema = z.object({
   isPersonal: z.boolean().optional().default(true),
 });
 
+const shareWorkspaceSchema = z.object({
+  email: z.string().trim().toLowerCase().email(),
+  permission: z.enum(['view', 'comment', 'edit', 'admin']).default('view'),
+});
+
+const revokeShareSchema = z.object({
+  shareId: z.string().uuid(),
+});
+
 function getScope(req: Request) {
   const scope = scopeFromAuthContext(req.authContext);
   if (!scope) {
     throw new HttpError(401, 'Unauthorized');
   }
   return scope;
+}
+
+/** Verify the current session owns the given workspace (must be owner, not just shared). */
+async function assertWorkspaceOwner(
+  workspaceId: string,
+  scope: ReturnType<typeof getScope>,
+): Promise<void> {
+  const ownerColumn = scope.mode === 'guest' ? 'guest_session_id' : 'owner_id';
+  const ownerValue = scope.mode === 'guest' ? scope.guestSessionId : scope.userId;
+  const result = await query<{ id: string }>(
+    `SELECT id FROM workspaces WHERE id = $1 AND ${ownerColumn} = $2`,
+    [workspaceId, ownerValue],
+  );
+  if (!result.rows[0]) {
+    throw new HttpError(403, 'Only the workspace owner can share it');
+  }
+}
+
+/** Resolve a user by email for sharing. */
+async function resolveUserByEmail(email: string): Promise<string | null> {
+  const result = await query<{ id: string }>(
+    'SELECT id FROM users WHERE LOWER(email) = $1',
+    [email],
+  );
+  return result.rows[0]?.id ?? null;
 }
 
 workspacesRouter.get(
@@ -109,3 +144,99 @@ workspacesRouter.post(
     }
   },
 );
+
+/** GET /workspaces/:id/shares — list shares for a workspace (owner only). */
+workspacesRouter.get(
+  '/:workspaceId/shares',
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const scope = getScope(req);
+      const { workspaceId } = z.object({ workspaceId: z.string().uuid() }).parse(
+        req.params,
+      );
+
+      await assertWorkspaceOwner(workspaceId, scope);
+
+      const result = await query(
+        `SELECT id, shared_with_user_id, shared_with_guest_session, permission,
+                share_token, granted_by_user_id, expires_at, created_at
+         FROM workspace_shares
+         WHERE workspace_id = $1
+         ORDER BY created_at DESC`,
+        [workspaceId],
+      );
+      res.status(200).json({ shares: result.rows });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+/** POST /workspaces/:id/shares — share a workspace with a user (owner only). */
+workspacesRouter.post(
+  '/:workspaceId/shares',
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const scope = getScope(req);
+      const { workspaceId } = z.object({ workspaceId: z.string().uuid() }).parse(
+        req.params,
+      );
+      const input = shareWorkspaceSchema.parse(req.body);
+
+      await assertWorkspaceOwner(workspaceId, scope);
+
+      const sharedWithUserId = await resolveUserByEmail(input.email);
+      if (!sharedWithUserId) {
+        throw new HttpError(404, 'User not found');
+      }
+      if (sharedWithUserId === scope.userId) {
+        throw new HttpError(400, 'Cannot share a workspace with yourself');
+      }
+
+      const shareToken = crypto.randomBytes(16).toString('hex');
+      const result = await query(
+        `INSERT INTO workspace_shares (
+           workspace_id, shared_with_user_id, permission, share_token, granted_by_user_id
+         )
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING id, workspace_id, shared_with_user_id, permission, share_token, created_at`,
+        [workspaceId, sharedWithUserId, input.permission, shareToken, scope.userId],
+      );
+
+      res.status(201).json({ share: result.rows[0] });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+/** DELETE /workspaces/:id/shares/:shareId — revoke a share (owner only). */
+workspacesRouter.delete(
+  '/:workspaceId/shares/:shareId',
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const scope = getScope(req);
+      const { workspaceId, shareId } = z
+        .object({ workspaceId: z.string().uuid(), shareId: z.string().uuid() })
+        .parse(req.params);
+
+      await assertWorkspaceOwner(workspaceId, scope);
+
+      const result = await query(
+        `DELETE FROM workspace_shares
+         WHERE id = $1 AND workspace_id = $2
+         RETURNING id`,
+        [shareId, workspaceId],
+      );
+
+      if (result.rowCount === 0) {
+        throw new HttpError(404, 'Share not found');
+      }
+
+      res.status(204).send();
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+

@@ -9,6 +9,7 @@ import {
   resolveOwnedWorkspace,
   scopeFromAuthContext,
 } from '../services/workspaceAccess';
+import { broadcastEvent } from './sse';
 
 export const tasksRouter = Router();
 
@@ -216,6 +217,9 @@ tasksRouter.post(
       }
 
       res.status(201).json({ task: mapTaskRow(created) });
+
+      // Broadcast real-time update to connected clients.
+      broadcastEvent('task.created', { task: mapTaskRow(created) });
     } catch (err) {
       next(err);
     }
@@ -299,6 +303,9 @@ tasksRouter.patch(
       }
 
       res.status(200).json({ task: mapTaskRow(updated) });
+
+      // Broadcast real-time update to connected clients.
+      broadcastEvent('task.updated', { task: mapTaskRow(updated) });
     } catch (err) {
       next(err);
     }
@@ -319,6 +326,9 @@ tasksRouter.delete(
       if (result.rowCount === 0) {
         throw new HttpError(404, 'Task not found');
       }
+
+      // Broadcast real-time update to connected clients.
+      broadcastEvent('task.deleted', { taskId });
 
       res.status(204).send();
     } catch (err) {

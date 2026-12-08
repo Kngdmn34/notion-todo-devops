@@ -21,6 +21,19 @@ const loginSchema = z.object({
   password: z.string().min(1).max(200),
 });
 
+const refreshSchema = z.object({
+  refreshToken: z.string().min(1),
+});
+
+const forgotPasswordSchema = z.object({
+  email: z.string().trim().toLowerCase().email(),
+});
+
+const resetPasswordSchema = z.object({
+  token: z.string().min(1),
+  password: z.string().min(8).max(200),
+});
+
 interface UserRow {
   id: string;
   email: string;
@@ -32,14 +45,24 @@ interface UserRowWithHash extends UserRow {
   password_hash: string;
 }
 
-function signToken(userId: string): string {
-  return jwt.sign({ userId }, env.JWT_SECRET, {
+function signAccessToken(userId: string): string {
+  return jwt.sign({ userId, type: 'access' }, env.JWT_SECRET, {
     expiresIn: env.JWT_EXPIRES_IN as jwt.SignOptions['expiresIn'],
+  });
+}
+
+function signRefreshToken(userId: string): string {
+  return jwt.sign({ userId, type: 'refresh' }, env.JWT_SECRET, {
+    expiresIn: env.JWT_REFRESH_EXPIRES_IN as jwt.SignOptions['expiresIn'],
   });
 }
 
 function generateVerificationToken(): string {
   return crypto.randomBytes(32).toString('hex');
+}
+
+function hashToken(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
 }
 
 /**
@@ -52,6 +75,17 @@ async function sendVerificationEmail(email: string, token: string): Promise<void
   console.log('\n────────────────────────────────────────────────────────');
   console.log(`[DEV EMAIL] Email verification for ${email}`);
   console.log(`Verify link: ${verifyUrl}`);
+  console.log('────────────────────────────────────────────────────────\n');
+}
+
+/**
+ * Dev-mode password reset delivery: logs reset link to stdout.
+ */
+async function sendPasswordResetEmail(email: string, token: string): Promise<void> {
+  const resetUrl = `${env.API_BASE_URL ?? 'http://127.0.0.1:4000'}/api/v1/auth/reset-password?token=${token}`;
+  console.log('\n────────────────────────────────────────────────────────');
+  console.log(`[DEV EMAIL] Password reset for ${email}`);
+  console.log(`Reset link: ${resetUrl}`);
   console.log('────────────────────────────────────────────────────────\n');
 }
 
@@ -147,10 +181,182 @@ authRouter.post(
         );
       }
 
+      // Issue short-lived access token + long-lived refresh token.
+      const accessToken = signAccessToken(user.id);
+      const refreshTokenPlain = signRefreshToken(user.id);
+      const refreshTokenHash = hashToken(refreshTokenPlain);
+      const refreshExpiresAt = new Date(
+        Date.now() + 7 * 24 * 60 * 60 * 1000,
+      ).toISOString(); // 7 days
+
+      await query(
+        `INSERT INTO refresh_tokens (user_id, token_hash, expires_at)
+         VALUES ($1, $2, $3)`,
+        [user.id, refreshTokenHash, refreshExpiresAt],
+      );
+
       res.status(200).json({
         user: { id: user.id, email: user.email, displayName: user.display_name },
-        token: signToken(user.id),
+        token: accessToken,
+        refreshToken: refreshTokenPlain,
       });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+authRouter.post(
+  '/refresh',
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { refreshToken } = refreshSchema.parse(req.body);
+
+      // Verify the JWT signature and expiry.
+      let decoded: { userId: string; type: string };
+      try {
+        decoded = jwt.verify(refreshToken, env.JWT_SECRET) as {
+          userId: string;
+          type: string;
+        };
+      } catch {
+        throw new HttpError(401, 'Invalid or expired refresh token');
+      }
+
+      if (decoded.type !== 'refresh') {
+        throw new HttpError(401, 'Invalid token type');
+      }
+
+      // Look up the refresh token hash and verify it hasn't been used/revoked.
+      const tokenHash = hashToken(refreshToken);
+      const result = await query<{ id: string; user_id: string; expires_at: Date }>(
+        `SELECT id, user_id, expires_at FROM refresh_tokens
+         WHERE token_hash = $1 AND expires_at > NOW()`,
+        [tokenHash],
+      );
+
+      const stored = result.rows[0];
+      if (!stored) {
+        throw new HttpError(401, 'Refresh token not found or expired');
+      }
+
+      // Rotation: delete the used token and issue a new pair.
+      await query('DELETE FROM refresh_tokens WHERE id = $1', [stored.id]);
+
+      const newAccessToken = signAccessToken(stored.user_id);
+      const newRefreshTokenPlain = signRefreshToken(stored.user_id);
+      const newRefreshTokenHash = hashToken(newRefreshTokenPlain);
+      const newRefreshExpiresAt = new Date(
+        Date.now() + 7 * 24 * 60 * 60 * 1000,
+      ).toISOString();
+
+      await query(
+        `INSERT INTO refresh_tokens (user_id, token_hash, expires_at)
+         VALUES ($1, $2, $3)`,
+        [stored.user_id, newRefreshTokenHash, newRefreshExpiresAt],
+      );
+
+      res.status(200).json({
+        token: newAccessToken,
+        refreshToken: newRefreshTokenPlain,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+authRouter.post(
+  '/logout',
+  requireAuth,
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      // Revoke all refresh tokens for the current user (full logout).
+      await query('DELETE FROM refresh_tokens WHERE user_id = $1', [
+        req.authContext?.userId,
+      ]);
+      res.status(200).json({ message: 'Logged out successfully' });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+authRouter.post(
+  '/forgot-password',
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { email } = forgotPasswordSchema.parse(req.body);
+
+      const result = await query<{ id: string }>(
+        'SELECT id FROM users WHERE LOWER(email) = $1',
+        [email],
+      );
+
+      // Always return success to prevent email enumeration.
+      if (!result.rows[0]) {
+        res.status(200).json({
+          message: 'If an account exists, a reset link has been logged to server output.',
+        });
+        return;
+      }
+
+      const userId = result.rows[0].id;
+      const token = generateVerificationToken();
+      const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString(); // 1 hour
+
+      await query(
+        `UPDATE users
+         SET email_verification_token = $1,
+             email_verification_expires_at = $2
+         WHERE id = $3`,
+        [token, expiresAt, userId],
+      );
+
+      await sendPasswordResetEmail(email, token);
+
+      res.status(200).json({
+        message: 'If an account exists, a reset link has been logged to server output.',
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+authRouter.post(
+  '/reset-password',
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { token, password } = resetPasswordSchema.parse(req.body);
+
+      const result = await query<{ id: string }>(
+        `SELECT id FROM users
+         WHERE email_verification_token = $1
+           AND email_verification_expires_at > NOW()`,
+        [token],
+      );
+
+      const user = result.rows[0];
+      if (!user) {
+        throw new HttpError(400, 'Invalid or expired reset token');
+      }
+
+      const hashedPassword = await bcrypt.hash(password, 10);
+
+      await query(
+        `UPDATE users
+         SET password_hash = $1,
+             email_verification_token = NULL,
+             email_verification_expires_at = NULL
+         WHERE id = $2`,
+        [hashedPassword, user.id],
+      );
+
+      // Revoke all refresh tokens so the attacker can't keep using old sessions.
+      await query('DELETE FROM refresh_tokens WHERE user_id = $1', [user.id]);
+
+      res.status(200).json({ message: 'Password reset successfully. Please sign in again.' });
     } catch (err) {
       next(err);
     }

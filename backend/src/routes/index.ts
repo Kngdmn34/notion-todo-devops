@@ -1,15 +1,31 @@
 import { Router } from 'express';
+import { apiKeysRouter } from './apiKeys';
 import { authRouter } from './auth';
+import { commentsRouter } from './comments';
 import { guestSessionsRouter } from './guestSessions';
 import { healthRouter } from './health';
+import { recurringTasksRouter } from './recurringTasks';
+import { sseRouter } from './sse';
+import { taskDependenciesRouter } from './taskDependencies';
+import { tasksImportExportRouter } from './tasksImportExport';
+import { tasksReorderRouter } from './tasksReorder';
 import { tasksRouter } from './tasks';
+import { totpRouter } from './totp';
 import { workspacesRouter } from './workspaces';
 
 export const apiV1Router = Router();
 
 apiV1Router.use('/auth', authRouter);
 apiV1Router.use('/health', healthRouter);
+apiV1Router.use('/api-keys', apiKeysRouter);
+apiV1Router.use('/comments', commentsRouter);
+apiV1Router.use('/events', sseRouter);
 apiV1Router.use('/guest-sessions', guestSessionsRouter);
 apiV1Router.use('/guest/sessions', guestSessionsRouter);
-apiV1Router.use('/workspaces', workspacesRouter);
+apiV1Router.use('/import-export', tasksImportExportRouter);
+apiV1Router.use('/recurring-tasks', recurringTasksRouter);
+apiV1Router.use('/task-dependencies', taskDependenciesRouter);
 apiV1Router.use('/tasks', tasksRouter);
+apiV1Router.use('/tasks/reorder', tasksReorderRouter);
+apiV1Router.use('/totp', totpRouter);
+apiV1Router.use('/workspaces', workspacesRouter);

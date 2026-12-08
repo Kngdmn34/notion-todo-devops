@@ -11,6 +11,17 @@
   --notion-accent: #2383e2;
 }
 
+[data-theme="dark"] {
+  --notion-bg: #1a1a18;
+  --notion-sidebar: #252523;
+  --notion-surface-hover: #3a3a37;
+  --notion-border: #4a4a47;
+  --notion-ink: #e7e5e4;
+  --notion-ink-muted: #a8a29e;
+  --notion-ink-subtle: #787774;
+  --notion-accent: #3b9ef2;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -22,6 +33,7 @@ body {
   color: var(--notion-ink);
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
+  transition: background-color 0.3s ease, color 0.3s ease;
 }
 
 ::selection {

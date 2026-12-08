@@ -25,7 +25,8 @@ const envSchema = z.object({
   API_BASE_URL: z.string().url().default('http://127.0.0.1:4000'),
 
   JWT_SECRET: z.string().min(8).default('dev-local-jwt-secret-change-in-prod'),
-  JWT_EXPIRES_IN: z.string().default('7d'),
+  JWT_EXPIRES_IN: z.string().default('15m'),
+  JWT_REFRESH_EXPIRES_IN: z.string().default('7d'),
   GUEST_SESSION_TTL_SECONDS: z.coerce.number().int().positive().default(604800),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60000),
   RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().positive().default(120),
