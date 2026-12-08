@@ -127,6 +127,33 @@ export function TaskDetailPanel({ task, onClose, onUpdateTask }: TaskDetailPanel
           />
         </div>
 
+        {/* Due date */}
+        <div>
+          <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#9b9a97]">
+            Due date
+          </h3>
+          <div className="flex items-center gap-2">
+            <input
+              type="date"
+              value={task.dueDate ? task.dueDate.slice(0, 10) : ""}
+              onChange={(e) =>
+                onUpdateTask(task.id, { dueDate: e.target.value || undefined })
+              }
+              className="flex-1 rounded border border-[#e9e9e7] bg-white px-2 py-1 text-sm text-[#37352f] focus:outline-none focus:ring-1 focus:ring-[#2383e2]"
+            />
+            {task.dueDate && (
+              <button
+                type="button"
+                onClick={() => onUpdateTask(task.id, { dueDate: undefined })}
+                className="rounded p-1 text-[#9b9a97] hover:bg-[#efefed] hover:text-[#37352f]"
+                aria-label="Clear due date"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
         {/* Timestamps */}
         <div className="space-y-1 border-t border-[#e9e9e7] pt-3 text-xs text-[#9b9a97]">
           <p>Created {formatDate(task.createdAt)}</p>

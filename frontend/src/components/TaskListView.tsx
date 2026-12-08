@@ -217,12 +217,23 @@ export function TaskListView({
                       #{tag}
                     </span>
                   ))}
-                  {task.dueDate ? (
-                    <span className="inline-flex items-center gap-1 text-[11px] text-[#787774]">
-                      <Calendar className="h-3 w-3" />
-                      {task.dueDate}
-                    </span>
-                  ) : null}
+                  {task.dueDate ? (() => {
+                    const due = new Date(task.dueDate);
+                    const today = new Date();
+                    today.setHours(0, 0, 0, 0);
+                    const isOverdue = due < today && task.status !== "done";
+                    return (
+                      <span
+                        className={`inline-flex items-center gap-1 text-[11px] ${
+                          isOverdue ? "text-[#b42318] font-medium" : "text-[#787774]"
+                        }`}
+                      >
+                        <Calendar className="h-3 w-3" />
+                        {due.toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                        {isOverdue ? " · overdue" : ""}
+                      </span>
+                    );
+                  })() : null}
                 </div>
               </div>
 
