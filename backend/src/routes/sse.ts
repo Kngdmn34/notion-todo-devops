@@ -23,7 +23,7 @@ const broadcastEvent = (event: string, data: unknown): void => {
 
 const sseRouter = Router();
 
-sseRouter.get('/events', (_req: Request, res: Response) => {
+sseRouter.get('/', (_req: Request, res: Response) => {
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
   res.setHeader('Connection', 'keep-alive');

@@ -1,6 +1,6 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { requireAuth } from '../middleware/auth';
+import { requireAuth, requireSession } from '../middleware/auth';
 import { HttpError } from '../middleware/errorHandler';
 import { query } from '../db/pool';
 import {
@@ -10,16 +10,21 @@ import {
 
 export const commentsRouter = Router();
 
+commentsRouter.use(requireSession);
+
 const createCommentSchema = z.object({
   body: z.string().trim().min(1).max(5000),
 });
 
-/** GET /api/v1/tasks/:taskId/comments — list comments for a task. */
+/** GET /tasks/:taskId/comments — list comments for a task. */
 commentsRouter.get(
-  '/:taskId/comments',
+  '/',
   async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { taskId } = z.object({ taskId: z.string().uuid() }).parse(req.params);
+      const taskId = req.params.taskId as string | undefined;
+      if (!taskId || !z.string().uuid().safeParse(taskId).success) {
+        throw new HttpError(400, 'Invalid task ID');
+      }
 
       // Verify task access.
       const scope = scopeFromAuthContext(req.authContext);

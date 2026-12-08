@@ -18,7 +18,7 @@ export function recordRequest(statusCode: number): void {
   httpRequestsByStatus[statusCode] = (httpRequestsByStatus[statusCode] ?? 0) + 1;
 }
 
-metricsRouter.get('/metrics', (_req, res) => {
+metricsRouter.get('/', (_req, res) => {
   const lines: string[] = [];
   lines.push('# HELP notion_todo_http_requests_total Total number of HTTP requests.');
   lines.push('# TYPE notion_todo_http_requests_total counter');

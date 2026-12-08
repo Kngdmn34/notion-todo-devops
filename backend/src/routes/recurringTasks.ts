@@ -1,12 +1,14 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { requireAuth } from '../middleware/auth';
+import { requireAuth, requireSession } from '../middleware/auth';
 import { HttpError } from '../middleware/errorHandler';
 import { query } from '../db/pool';
 import { scopeFromAuthContext } from '../services/workspaceAccess';
 import { assertTaskAccess } from '../services/workspaceAccess';
 
 export const recurringTasksRouter = Router();
+
+recurringTasksRouter.use(requireSession);
 
 const setRecurrenceSchema = z.object({
   rule: z.enum(['daily', 'weekly', 'monthly']),

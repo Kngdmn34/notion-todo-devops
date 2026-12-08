@@ -1,11 +1,13 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { requireAuth } from '../middleware/auth';
+import { requireAuth, requireSession } from '../middleware/auth';
 import { HttpError } from '../middleware/errorHandler';
 import { query } from '../db/pool';
 import { scopeFromAuthContext, listOwnedWorkspaceIds } from '../services/workspaceAccess';
 
 export const tasksImportExportRouter = Router();
+
+tasksImportExportRouter.use(requireSession);
 
 const importSchema = z.object({
   tasks: z.array(
@@ -82,13 +84,14 @@ tasksImportExportRouter.get(
 /** POST /api/v1/tasks/import — import tasks from JSON. */
 tasksImportExportRouter.post(
   '/import',
-  requireAuth,
+  requireSession,
   async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const scope = scopeFromAuthContext(req.authContext);
       if (!scope) {
         throw new HttpError(401, 'Unauthorized');
       }
+
       const input = importSchema.parse(req.body);
 
       const ownedIds = await listOwnedWorkspaceIds(scope);
