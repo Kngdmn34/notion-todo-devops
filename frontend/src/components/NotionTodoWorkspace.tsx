@@ -6,6 +6,7 @@ import { AuthGuestModal } from "@/components/AuthGuestModal";
 import { CreateWorkspaceModal } from "@/components/CreateWorkspaceModal";
 import { Sidebar } from "@/components/Sidebar";
 import { TaskBoardView } from "@/components/TaskBoardView";
+import { TaskDetailPanel } from "@/components/TaskDetailPanel";
 import { TaskListView } from "@/components/TaskListView";
 import { TaskTableView } from "@/components/TaskTableView";
 import { TopBar } from "@/components/TopBar";
@@ -175,6 +176,7 @@ export function NotionTodoWorkspace() {
     checkedAt: "",
   });
   const [hydrated, setHydrated] = useState(false);
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
 
   useEffect(() => {
     if (typeof window !== "undefined" && window.innerWidth < 640) {
@@ -305,6 +307,11 @@ export function NotionTodoWorkspace() {
       };
     },
     [workspaceTasks]
+  );
+
+  const selectedTask = useMemo(
+    () => tasks.find((t) => t.id === selectedTaskId) ?? null,
+    [tasks, selectedTaskId]
   );
 
   const visibleTasks = useMemo(() => {
@@ -523,7 +530,8 @@ export function NotionTodoWorkspace() {
             onOpenAuthModal={() => setAuthModalOpen(true)}
           />
 
-          <main className="flex-1 overflow-y-auto px-4 py-6 sm:px-6 sm:py-8 md:px-14 lg:px-24">
+          <main className="flex flex-1 overflow-hidden">
+            <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-6 sm:py-8 md:px-14 lg:px-24">
             <motion.div
               initial="hidden"
               animate="visible"
@@ -555,6 +563,8 @@ export function NotionTodoWorkspace() {
                     onUpdateTask={handleUpdateTask}
                     onDeleteTask={handleDeleteTask}
                     onReorderTask={handleReorderTask}
+                    onOpenTask={setSelectedTaskId}
+                    selectedTaskId={selectedTaskId}
                   />
                 </motion.div>
               ) : null}
@@ -589,7 +599,16 @@ export function NotionTodoWorkspace() {
                 </motion.div>
               ) : null}
             </motion.div>
+            </div>
           </main>
+
+          {selectedTask && (
+            <TaskDetailPanel
+              task={selectedTask}
+              onClose={() => setSelectedTaskId(null)}
+              onUpdateTask={handleUpdateTask}
+            />
+          )}
         </div>
 
         <AuthGuestModal

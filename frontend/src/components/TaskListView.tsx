@@ -24,6 +24,8 @@ interface TaskListViewProps {
   onUpdateTask: (id: string, patch: Partial<TaskItem>) => void;
   onDeleteTask: (id: string) => void;
   onReorderTask: (draggedId: string, targetId: string) => void;
+  onOpenTask?: (id: string) => void;
+  selectedTaskId?: string | null;
 }
 
 const PRIORITY_STYLES: Record<TaskPriority, string> = {
@@ -63,6 +65,7 @@ export function TaskListView({
   onUpdateTask,
   onDeleteTask,
   onReorderTask,
+  onOpenTask,
 }: TaskListViewProps) {
   const [newTitle, setNewTitle] = useState("");
   const [newPriority, setNewPriority] = useState<TaskPriority>("medium");
@@ -190,7 +193,7 @@ export function TaskListView({
                     whileHover={buttonVariants.hover}
                     whileTap={buttonVariants.tap}
                     type="button"
-                    onClick={() => startEditing(task)}
+                    onClick={() => onOpenTask?.(task.id)}
                     className={`block w-full text-left text-[15px] leading-snug ${
                       isDone
                         ? "text-[#9b9a97] line-through"
