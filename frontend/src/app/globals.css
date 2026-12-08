@@ -74,6 +74,51 @@ body {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6);
 }
 
+.sync-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.sync-badge--synced {
+  background: rgba(15, 123, 108, 0.1);
+  color: #0f7b6c;
+  border: 1px solid rgba(15, 123, 108, 0.2);
+}
+
+.sync-badge--pending {
+  background: rgba(217, 115, 13, 0.1);
+  color: #d9730d;
+  border: 1px solid rgba(217, 115, 13, 0.2);
+  animation: pulse 2s infinite;
+}
+
+.sync-badge--local {
+  background: rgba(155, 154, 151, 0.1);
+  color: #787774;
+  border: 1px solid rgba(155, 154, 151, 0.2);
+}
+
+.sync-badge--conflict {
+  background: rgba(217, 115, 13, 0.15);
+  color: #d9730d;
+  border: 1px solid rgba(217, 115, 13, 0.3);
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.6;
+  }
+}
+
 .app-canvas {
   background-color: #f4f4f2;
   background-image: radial-gradient(

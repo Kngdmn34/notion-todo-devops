@@ -89,6 +89,16 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  # Blue-green: backend-2 is the "green" staging replica.
+  # To roll out, scale backend-2 up and shift nginx upstream weight to it.
+  # To roll back, shift weight back to backend-1 and scale backend-2 to 0.
+  backend-2:
+    <<: *backend
+    expose:
+      - "4000"
+    deploy:
+      replicas: 0
+
   frontend:
     build:
       context: ../frontend

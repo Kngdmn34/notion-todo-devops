@@ -10,6 +10,7 @@ import { TaskDetailPanel } from "@/components/TaskDetailPanel";
 import { TaskListView } from "@/components/TaskListView";
 import { TaskTableView } from "@/components/TaskTableView";
 import { TopBar } from "@/components/TopBar";
+import { KeyboardShortcuts } from "@/components/KeyboardShortcuts";
 import {
   checkBackendHealth,
   createRemoteGuestSession,
@@ -20,6 +21,7 @@ import {
   syncTaskDelete,
   syncTaskUpdate,
 } from "@/lib/api";
+import { syncEngine } from "@/lib/sync";
 import type {
   BackendHealth,
   SessionState,
@@ -177,6 +179,13 @@ export function NotionTodoWorkspace() {
   });
   const [hydrated, setHydrated] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [helpModalOpen, setHelpModalOpen] = useState(false);
+  const [syncStatus, setSyncStatus] = useState({
+    pending: syncEngine.getPendingCount(),
+    synced: syncEngine.getPendingCount() === 0,
+    online: typeof navigator === "undefined" || navigator.onLine,
+    syncing: false,
+  });
 
   useEffect(() => {
     if (typeof window !== "undefined" && window.innerWidth < 640) {
@@ -262,6 +271,71 @@ export function NotionTodoWorkspace() {
       cancelled = true;
     };
   }, [health.reachable, session]);
+
+  useEffect(() => {
+    const unsubscribe = syncEngine.onStatusChange((status) => {
+      setSyncStatus((prev) => ({ ...prev, pending: status.pending, synced: status.synced }));
+    });
+
+    const flushPending = async () => {
+      if (!syncStatus.online || syncStatus.syncing) return;
+      setSyncStatus((prev) => ({ ...prev, syncing: true }));
+      try {
+        const result = await syncEngine.flush({
+          createTask: async (task) => {
+            const created = await syncTaskCreate(task, session);
+            return created !== null;
+          },
+          updateTask: async (id, patch) => syncTaskUpdate(id, patch, session),
+          deleteTask: async (id) => syncTaskDelete(id, session),
+        });
+        if (result.ok > 0) {
+          // Re-fetch tasks after successful sync to get authoritative state
+          void fetchTasks(activeWorkspaceId, session).then((remoteTasks) => {
+            if (remoteTasks) {
+              setTasks((prev) => [
+                ...prev.filter((item) => item.workspaceId !== activeWorkspaceId),
+                ...remoteTasks,
+              ]);
+            }
+          });
+        }
+      } finally {
+        setSyncStatus((prev) => ({ ...prev, syncing: false }));
+      }
+    };
+
+    flushPending();
+
+    return unsubscribe;
+  }, [health.reachable, session, activeWorkspaceId, syncStatus.online]);
+
+  useEffect(() => {
+    const handleOnline = () => {
+      syncEngine.reconnect();
+      setSyncStatus((prev) => ({ ...prev, online: true }));
+    };
+    const handleOffline = () => setSyncStatus((prev) => ({ ...prev, online: false }));
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (syncStatus.online) {
+      void syncEngine.flush({
+        createTask: async (task) => {
+          const created = await syncTaskCreate(task, session);
+          return created !== null;
+        },
+        updateTask: async (id, patch) => syncTaskUpdate(id, patch, session),
+        deleteTask: async (id) => syncTaskDelete(id, session),
+      });
+    }
+  }, [syncStatus.online]);
 
   useEffect(() => {
     if (!health.reachable) return;
@@ -382,6 +456,7 @@ export function NotionTodoWorkspace() {
 
       setTasks((prev) => [...prev, newTask]);
 
+      syncEngine.record("create", newTask);
       if (health.reachable) {
         void syncTaskCreate(newTask, session).then((createdTask) => {
           setTasks((prev) =>
@@ -391,6 +466,7 @@ export function NotionTodoWorkspace() {
                 : item
             )
           );
+          syncEngine.confirm(`create_${newTask.id}`);
         });
       }
     },
@@ -400,6 +476,8 @@ export function NotionTodoWorkspace() {
   const handleUpdateTask = useCallback(
     (id: string, patch: Partial<TaskItem>) => {
       const now = new Date().toISOString();
+      const currentTask = tasks.find((t) => t.id === id);
+
       setTasks((prev) =>
         prev.map((item) =>
           item.id === id
@@ -413,6 +491,7 @@ export function NotionTodoWorkspace() {
         )
       );
 
+      syncEngine.record("update", { id, ...patch });
       if (health.reachable) {
         void syncTaskUpdate(id, patch, session).then((ok) => {
           setTasks((prev) =>
@@ -422,17 +501,21 @@ export function NotionTodoWorkspace() {
                 : item
             )
           );
+          syncEngine.confirm(`update_${id}`);
         });
       }
     },
-    [health.reachable, session]
+    [health.reachable, session, tasks]
   );
 
   const handleDeleteTask = useCallback(
     (id: string) => {
       setTasks((prev) => prev.filter((item) => item.id !== id));
+      syncEngine.record("delete", { id });
       if (health.reachable) {
-        void syncTaskDelete(id, session);
+        void syncTaskDelete(id, session).then(() => {
+          syncEngine.confirm(`delete_${id}`);
+        });
       }
     },
     [health.reachable, session]
@@ -458,6 +541,11 @@ export function NotionTodoWorkspace() {
           ...item,
           position: idx,
         }));
+
+        for (const item of reindexed) {
+          syncEngine.record("update", { id: item.id, position: item.position });
+        }
+
         return [...others, ...reindexed];
       });
     },
@@ -623,7 +711,93 @@ export function NotionTodoWorkspace() {
           onClose={() => setCreateWsOpen(false)}
           onCreate={handleConfirmCreateWorkspace}
         />
+
+        <KeyboardShortcuts
+          session={session}
+          onAddTask={() => {
+            // no-op: add task requires a title; handled by UI buttons
+          }}
+          onToggleSidebar={() => setSidebarCollapsed((prev) => !prev)}
+          onToggleHelp={() => setHelpModalOpen((prev) => !prev)}
+          onChangeViewMode={setViewMode}
+          onOpenTask={setSelectedTaskId}
+          onCloseTask={() => setSelectedTaskId(null)}
+          selectedTaskId={selectedTaskId}
+          tasks={visibleTasks}
+          onUpdateTask={handleUpdateTask}
+          onDeleteTask={handleDeleteTask}
+        />
+
+        {helpModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center">
+            <div
+              className="fixed inset-0 bg-black/40 backdrop-blur-sm"
+              onClick={() => setHelpModalOpen(false)}
+            />
+            <div className="relative w-full max-w-2xl rounded-lg border border-[#e9e9e7] bg-white shadow-xl p-6 m-4">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-lg font-semibold text-[#37352f]">
+                  Keyboard shortcuts
+                </h2>
+                <button
+                  onClick={() => setHelpModalOpen(false)}
+                  className="rounded p-1 text-[#787774] hover:bg-[#efefed] transition-colors"
+                  title="Close"
+                >
+                  <span className="text-[11px] font-medium">✕</span>
+                </button>
+              </div>
+              <div className="space-y-3">
+                <div>
+                  <h3 className="mb-2 text-xs font-medium text-[#9b9a97] uppercase tracking-wider">
+                    Global
+                  </h3>
+                  <div className="grid gap-1">
+                    <ShortcutRow keys={["?"]} label="Open this help menu" />
+                    <ShortcutRow keys={["⌘K", "Ctrl+K"]} label="Toggle sidebar" />
+                    <ShortcutRow keys={["⌘N", "Ctrl+N"]} label="New task" />
+                    <ShortcutRow keys={["1"]} label="List view" />
+                    <ShortcutRow keys={["2"]} label="Board view" />
+                    <ShortcutRow keys={["3"]} label="Table view" />
+                  </div>
+                </div>
+                <div>
+                  <h3 className="mb-2 text-xs font-medium text-[#9b9a97] uppercase tracking-wider">
+                    Task (when a task is open)
+                  </h3>
+                  <div className="grid gap-1">
+                    <ShortcutRow keys={["↑", "↓"]} label="Previous / next task" />
+                    <ShortcutRow keys={["Enter"]} label="Toggle done status" />
+                    <ShortcutRow keys={["Delete", "Backspace"]} label="Delete task" />
+                    <ShortcutRow keys={["Esc"]} label="Close task panel" />
+                  </div>
+                </div>
+              </div>
+              <p className="mt-4 text-[11px] text-[#9b9a97]">
+                ⌘ = Command on Mac, Ctrl on Windows/Linux
+              </p>
+            </div>
+          </div>
+        )}
       </motion.div>
+    </div>
+  );
+}
+
+function ShortcutRow({ keys, label }: { keys: string[]; label: string }) {
+  return (
+    <div className="flex items-center justify-between gap-2 text-sm">
+      <div className="flex gap-1">
+        {keys.map((k) => (
+          <span
+            key={k}
+            className="inline-flex items-center justify-center min-w-5 h-5 rounded border border-[#e9e9e7] bg-[#fbfbfa] px-1 text-[11px] text-[#5f5e5b] font-mono shadow-xs"
+          >
+            {k}
+          </span>
+        ))}
+      </div>
+      <span className="text-[#5f5e5b]">{label}</span>
     </div>
   );
 }

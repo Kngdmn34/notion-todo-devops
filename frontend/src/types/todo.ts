@@ -4,6 +4,8 @@ export type ViewMode = "list" | "board" | "table";
 export type SmartFilter = "all" | "active" | "urgent" | "completed" | "archived";
 export type AccessRole = "owner" | "editor" | "viewer" | "guest";
 
+export type SyncStatus = "synced" | "pending" | "local" | "conflict";
+
 export interface TaskItem {
   id: string;
   workspaceId: string;
@@ -17,6 +19,7 @@ export interface TaskItem {
   createdAt: string;
   updatedAt: string;
   syncState?: "synced" | "pending" | "local";
+  syncStatus?: SyncStatus;
   isArchived?: boolean;
   parentTaskId?: string;
   /** Nesting level computed by the workspace view; used for indentation. */
