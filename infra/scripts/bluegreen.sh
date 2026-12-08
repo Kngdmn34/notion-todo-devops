@@ -19,14 +19,12 @@ cmd="${1:-status}"
 show_status() {
   echo "=== Blue-green deployment status ==="
   echo "Blue (backend-1): stable"
-  echo "Green (backend-2): staging"
+  echo "Green (backend-2): staging (replicas: 0 by default)"
   echo
-  if grep -q "backend-2:4000 weight=0 backup" "$NGINX_CONF"; then
-    echo "Traffic: 100% blue (backend-1), 0% green (backend-2)"
-  elif grep -q "backend-1:4000 weight=0 backup" "$NGINX_CONF"; then
-    echo "Traffic: 0% blue (backend-1), 100% green (backend-2)"
+  if grep -q "server backend-2:4000 weight=" "$NGINX_CONF"; then
+    echo "Traffic: split between blue and green (canary mode)"
   else
-    echo "Traffic: split (canary mode)"
+    echo "Traffic: 100% blue (backend-1), 0% green (backend-2)"
   fi
   echo
   echo "Container replicas:"
@@ -37,11 +35,20 @@ update_weights() {
   local blue_weight="$1"
   local green_weight="$2"
 
-  # Use sed to replace weight lines in nginx upstream block
-  sed -i \
-    -e "s/server backend-1:4000 weight=[0-9]*/server backend-1:4000 weight=$blue_weight/" \
-    -e "s/server backend-2:4000 weight=[0-9]*/server backend-2:4000 weight=$green_weight/" \
-    "$NGINX_CONF"
+  if [[ "$green_weight" -gt 0 ]]; then
+    # Enable green server with the given weight
+    sed -i \
+      -e "s/server backend-1:4000 weight=[0-9]*/server backend-1:4000 weight=$blue_weight/" \
+      -e "/server backend-2:4000/d" \
+      -e "/keepalive 32;/i\\    server backend-2:4000 weight=$green_weight;" \
+      "$NGINX_CONF"
+  else
+    # Remove green server entirely (100% blue)
+    sed -i \
+      -e "s/server backend-1:4000 weight=[0-9]*/server backend-1:4000 weight=$blue_weight/" \
+      -e "/server backend-2:4000/d" \
+      "$NGINX_CONF"
+  fi
 
   echo "Updated nginx upstream weights: blue=$blue_weight, green=$green_weight"
   echo "Reloading nginx..."
