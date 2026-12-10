@@ -814,6 +814,13 @@ export function NofiraWorkspace() {
     setCreateWsOpen(true);
   };
 
+  // On phones the sidebar is a drawer, so a selection should dismiss it.
+  const closeSidebarOnMobile = useCallback(() => {
+    if (typeof window !== "undefined" && window.innerWidth < 640) {
+      setSidebarCollapsed(true);
+    }
+  }, []);
+
   const handleConfirmCreateWorkspace = async (
     name: string,
     icon: string
@@ -838,17 +845,20 @@ export function NofiraWorkspace() {
     setWorkspaces((prev) => [...prev, created]);
     setActiveWorkspaceId(created.id);
     setScope("workspace");
+    closeSidebarOnMobile();
   };
 
   const handleSelectSmartFilter = useCallback((filter: SmartFilter) => {
     setSmartFilter(filter);
     setScope("smart");
-  }, []);
+    closeSidebarOnMobile();
+  }, [closeSidebarOnMobile]);
 
   const handleSelectWorkspace = useCallback((id: string) => {
     setActiveWorkspaceId(id);
     setScope("workspace");
-  }, []);
+    closeSidebarOnMobile();
+  }, [closeSidebarOnMobile]);
 
   const handleStartCapture = useCallback(() => {
     setViewMode("list");
@@ -919,7 +929,7 @@ export function NofiraWorkspace() {
       >
         <Sidebar
           collapsed={sidebarCollapsed}
-          onToggleCollapse={() => setSidebarCollapsed(true)}
+          onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
           workspaces={workspaces}
           activeWorkspaceId={activeWorkspace.id}
           onSelectWorkspace={handleSelectWorkspace}
@@ -932,6 +942,11 @@ export function NofiraWorkspace() {
           session={session}
           onOpenAuthModal={() => setAuthModalOpen(true)}
           counts={counts}
+          viewMode={viewMode}
+          onChangeViewMode={(mode) => {
+            setViewMode(mode);
+            closeSidebarOnMobile();
+          }}
           onStartRename={handleStartRename}
           onCancelRename={handleCancelRename}
           onSaveRename={handleSaveRename}
@@ -1141,6 +1156,7 @@ export function NofiraWorkspace() {
             workspaceId={activeWorkspaceId}
             session={session}
             onClose={() => setNotesOpen(false)}
+            available={health.reachable}
           />
         ) : null}
 

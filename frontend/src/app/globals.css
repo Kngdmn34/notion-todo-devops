@@ -265,6 +265,10 @@ button {
 /*  Canvas & window                                                    */
 /* ------------------------------------------------------------------ */
 
+/* Component classes live in the components layer so Tailwind utilities
+   (hidden, w-*, responsive variants, ...) can override them. */
+@layer components {
+
 .app-canvas {
   position: relative;
   background: var(--canvas);
@@ -1587,3 +1591,4 @@ button {
   .toast { max-width: none; }
   .toast__message { white-space: normal; }
 }
+} /* @layer components */

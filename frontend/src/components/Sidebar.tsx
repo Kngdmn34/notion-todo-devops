@@ -11,18 +11,21 @@ import {
   Edit,
   Flame,
   Inbox,
+  Kanban,
   Layers,
+  ListTodo,
   Moon,
   Plus,
   Save,
   Search,
   ShieldCheck,
+  Table2,
   UserCheck,
   X,
 } from "lucide-react";
 import { ENV } from "@/lib/env";
 import NofiraMark from "@/components/NofiraMark";
-import type { SessionState, SmartFilter, WorkspacePage } from "@/types/todo";
+import type { SessionState, SmartFilter, ViewMode, WorkspacePage } from "@/types/todo";
 
 interface SidebarProps {
   collapsed: boolean;
@@ -45,6 +48,8 @@ interface SidebarProps {
   session: SessionState;
   onOpenAuthModal: () => void;
   counts: Record<SmartFilter, number>;
+  viewMode: ViewMode;
+  onChangeViewMode: (mode: ViewMode) => void;
 }
 
 const FILTERS: {
@@ -60,6 +65,16 @@ const FILTERS: {
   { id: "urgent", label: "High & Urgent", icon: Flame },
   { id: "completed", label: "Completed", icon: CheckCircle2 },
   { id: "archived", label: "Archived", icon: Archive },
+];
+
+const VIEW_MODES: {
+  id: ViewMode;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  { id: "list", label: "List", icon: ListTodo },
+  { id: "board", label: "Board", icon: Kanban },
+  { id: "table", label: "Table", icon: Table2 },
 ];
 
 const drawerVariants = {
@@ -100,6 +115,8 @@ export function Sidebar({
   session,
   onOpenAuthModal,
   counts,
+  viewMode,
+  onChangeViewMode,
 }: SidebarProps) {
   const countFor = (id: SmartFilter) => counts[id];
   if (collapsed) {
@@ -108,7 +125,7 @@ export function Sidebar({
         initial="hidden"
         animate="visible"
         variants={drawerVariants}
-        className="sidebar fixed inset-y-0 left-0 z-30 w-[56px] items-center sm:static"
+        className="sidebar hidden w-[56px] items-center sm:static sm:flex"
       >
         <div className="flex w-full flex-col items-center gap-1 py-3">
           <NofiraMark size={28} label={ENV.appName} title={ENV.appName} />
@@ -233,6 +250,41 @@ export function Sidebar({
           </label>
         </div>
 
+        {/* Layout switcher — the toolbar one is hidden on small screens */}
+        <div className="px-2 pb-3 sm:hidden">
+          <p className="sidebar-label pb-1">Layout</p>
+          <div className="segmented flex w-full">
+            {VIEW_MODES.map((mode) => {
+              const Icon = mode.icon;
+              const active = viewMode === mode.id;
+              return (
+                <button
+                  key={mode.id}
+                  type="button"
+                  onClick={() => onChangeViewMode(mode.id)}
+                  data-active={active}
+                  className="segmented-item flex-1 justify-center"
+                >
+                  {active ? (
+                    <motion.span
+                      layoutId="view-mode-pill-drawer"
+                      className="segmented-pill"
+                      transition={{ type: "spring", stiffness: 520, damping: 38 }}
+                    />
+                  ) : null}
+                  <span className="relative z-10 flex items-center gap-1.5">
+                    <Icon className="h-3.5 w-3.5" />
+                    {mode.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Scrollable navigation: Views + Projects */}
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+
         {/* Views */}
         <div className="px-2 pb-1">
           <p className="sidebar-label pb-1">Views</p>
@@ -269,7 +321,7 @@ export function Sidebar({
         </div>
 
         {/* Pages */}
-        <div className="mt-3 flex min-h-0 flex-1 flex-col px-2">
+        <div className="mt-3 flex flex-col px-2">
           <div className="flex items-center justify-between pb-1 pl-2 pr-1">
             <p className="sidebar-label !p-0">Projects</p>
             <button
@@ -281,7 +333,7 @@ export function Sidebar({
               <Plus className="h-3.5 w-3.5" />
             </button>
           </div>
-          <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto pb-2">
+          <div className="space-y-0.5 pb-2">
             {workspaces.map((ws) => {
               const active = scope === "workspace" && ws.id === activeWorkspaceId;
               const renaming = renameWsId === ws.id;
@@ -367,6 +419,7 @@ export function Sidebar({
               );
             })}
           </div>
+        </div>
         </div>
 
         {/* Footer */}

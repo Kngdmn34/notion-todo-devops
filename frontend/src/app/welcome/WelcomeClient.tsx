@@ -452,7 +452,7 @@ export default function WelcomeClient() {
         {/* Hero */}
         <section className="mx-auto max-w-[1120px] px-5 pb-16 pt-16 sm:px-8 md:pb-24 md:pt-24">
           <div className="grid items-center gap-12 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] lg:gap-14">
-            <motion.div variants={heroContainer} initial={reduce ? false : "hidden"} animate="visible">
+            <motion.div variants={heroContainer} initial={reduce ? false : "hidden"} animate="visible" className="min-w-0">
               <motion.p variants={heroItem} className="text-[12px] font-medium tracking-[0.01em] text-[var(--ink-3)]">
                 Portfolio project · task workspace
               </motion.p>
@@ -495,6 +495,7 @@ export default function WelcomeClient() {
               initial={reduce ? false : { opacity: 0, y: 18, scale: 0.985 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               transition={{ duration: 0.6, delay: 0.12, ease }}
+              className="min-w-0"
             >
               <motion.div
                 animate={reduce ? undefined : { y: [0, -6, 0] }}
@@ -561,7 +562,7 @@ export default function WelcomeClient() {
         <section id="run-locally" className="scroll-mt-20">
           <div className="mx-auto max-w-[1120px] px-5 py-16 sm:px-8 md:py-20">
             <div className="grid gap-10 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-14">
-              <Reveal>
+              <Reveal className="min-w-0">
                 <SectionHeading
                   eyebrow="Run locally"
                   title="Run the full stack with Docker."
@@ -593,7 +594,7 @@ export default function WelcomeClient() {
                 </p>
               </Reveal>
 
-              <Reveal delay={0.06}>
+              <Reveal delay={0.06} className="min-w-0">
                 <div className="panel overflow-hidden">
                   <div className="border-b border-[var(--hairline)] px-5 py-4">
                     <p className="text-[13px] font-semibold text-[var(--ink)]">Local setup</p>

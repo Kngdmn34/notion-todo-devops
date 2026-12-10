@@ -23,6 +23,8 @@ interface NotesPanelProps {
   workspaceId: string;
   session: SessionAuth;
   onClose: () => void;
+  /** Notes live in the API; the hosted preview has no backend. */
+  available?: boolean;
 }
 
 const AUTOSAVE_MS = 700;
@@ -33,7 +35,7 @@ const AUTOSAVE_MS = 700;
  * Saving is debounced rather than explicit - documents are usually written in
  * bursts, so a Save button would mostly be a way to lose work.
  */
-export function NotesPanel({ workspaceId, session, onClose }: NotesPanelProps) {
+export function NotesPanel({ workspaceId, session, onClose, available = true }: NotesPanelProps) {
   const [notes, setNotes] = useState<Note[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -43,20 +45,33 @@ export function NotesPanel({ workspaceId, session, onClose }: NotesPanelProps) {
   const active = notes.find((n) => n.id === activeId) ?? null;
 
   const load = useCallback(async () => {
+    if (!available) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     const result = await fetchNotes(workspaceId, session);
     setNotes(result ?? []);
     setLoading(false);
     if (result && result.length > 0 && !activeId) setActiveId(result[0].id);
-  }, [workspaceId, session, activeId]);
+  }, [workspaceId, session, activeId, available]);
 
   useEffect(() => {
     void load();
     // Only on mount / workspace change; load() must not re-run on every save.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspaceId]);
+  }, [workspaceId, available]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   const handleCreate = async () => {
+    if (!available) return;
     const created = await createNote(
       { workspaceId, title: "Untitled", blocks: [{ id: "b0", type: "paragraph", text: "" }] },
       session
@@ -171,7 +186,14 @@ export function NotesPanel({ workspaceId, session, onClose }: NotesPanelProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 px-4" role="dialog" aria-label="Notes">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 px-4"
+      role="dialog"
+      aria-label="Notes"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       {/*
         No entrance animation on the window itself. A motion component whose
         animation did not start sat at its initial state (opacity 0.001), which
@@ -180,16 +202,17 @@ export function NotesPanel({ workspaceId, session, onClose }: NotesPanelProps) {
       */}
       <motion.div
         initial={false}
-        className="flex h-[min(680px,calc(100vh-64px))] w-[900px] max-w-[calc(100vw-32px)] overflow-hidden rounded-[10px] border border-[var(--hairline)] bg-[var(--panel-solid)] shadow-xl"
+        className="flex h-[min(680px,calc(100dvh-64px))] w-[900px] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded-[10px] border border-[var(--hairline)] bg-[var(--panel-solid)] shadow-xl sm:flex-row"
       >
-        <aside className="flex w-[230px] shrink-0 flex-col border-r border-[var(--hairline)] bg-[var(--panel-solid-muted)]">
+        <aside className="flex max-h-[42%] w-full shrink-0 flex-col border-b border-[var(--hairline)] bg-[var(--panel-solid-muted)] sm:max-h-none sm:w-[230px] sm:border-b-0 sm:border-r">
           <div className="flex items-center justify-between px-3 py-2.5">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-3)]">Notes</p>
             <button
               type="button"
               onClick={() => void handleCreate()}
-              className="rounded p-1 text-[var(--ink-3)] hover:bg-[var(--hover)] hover:text-[var(--ink)]"
-              title="New note"
+              disabled={!available}
+              className="rounded p-1 text-[var(--ink-3)] hover:bg-[var(--hover)] hover:text-[var(--ink)] disabled:cursor-not-allowed disabled:opacity-40"
+              title={available ? "New note" : "Notes need the local Docker stack"}
               aria-label="New note"
             >
               <Plus size={14} />
@@ -209,7 +232,9 @@ export function NotesPanel({ workspaceId, session, onClose }: NotesPanelProps) {
               <p className="px-2 py-3 text-[11.5px] text-[var(--ink-3)]">Loading…</p>
             ) : notes.length === 0 ? (
               <p className="px-2 py-3 text-[11.5px] leading-5 text-[var(--ink-3)]">
-                No notes yet. Create one to start writing.
+                {available
+                  ? "No notes yet. Create one to start writing."
+                  : "Notes run on the local stack. Start the Docker demo to write here."}
               </p>
             ) : (
               visibleNotes.map((note) => (
@@ -235,7 +260,7 @@ export function NotesPanel({ workspaceId, session, onClose }: NotesPanelProps) {
           </div>
         </aside>
 
-        <section className="flex min-w-0 flex-1 flex-col">
+        <section className="flex min-h-0 min-w-0 flex-1 flex-col">
           <header className="flex items-center justify-between border-b border-[var(--hairline)] px-3 py-2">
             <span className="flex items-center gap-1.5 text-[11px] text-[var(--ink-3)]">
               {saving ? (
@@ -296,8 +321,10 @@ export function NotesPanel({ workspaceId, session, onClose }: NotesPanelProps) {
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center gap-2 text-[var(--ink-3)]">
               <FileText size={22} />
-              <p className="text-[12px]">{loading ? "Loading…" : "Select or create a note"}</p>
-              {!loading ? (
+              <p className="text-[12px]">
+                {loading ? "Loading…" : available ? "Select or create a note" : "Notes need the local Docker stack"}
+              </p>
+              {!loading && available ? (
                 <button
                   type="button"
                   onClick={() => void handleCreate()}
