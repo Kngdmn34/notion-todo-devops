@@ -388,7 +388,8 @@ export function NofiraWorkspace() {
     });
 
     const flushPending = async () => {
-      if (!syncStatus.online || syncStatus.syncing) return;
+      // Guest/local mode has no API; queued ops would only produce 404s.
+      if (!health.reachable || !syncStatus.online || syncStatus.syncing) return;
       setSyncStatus((prev) => ({ ...prev, syncing: true }));
       try {
         const result = await syncEngine.flush({
@@ -435,7 +436,7 @@ export function NofiraWorkspace() {
   }, []);
 
   useEffect(() => {
-    if (syncStatus.online) {
+    if (health.reachable && syncStatus.online) {
       void syncEngine.flush({
         createTask: async (task) => {
           const created = await syncTaskCreate(task, session);
@@ -662,7 +663,7 @@ export function NofiraWorkspace() {
 
       setTasks((prev) => [...prev, newTask]);
 
-      syncEngine.record("create", newTask);
+      if (health.reachable) syncEngine.record("create", newTask);
       if (health.reachable) {
         void syncTaskCreate(newTask, session).then((createdTask) => {
           setTasks((prev) =>
@@ -704,7 +705,7 @@ export function NofiraWorkspace() {
         )
       );
 
-      syncEngine.record("update", { id, ...patch });
+      if (health.reachable) syncEngine.record("update", { id, ...patch });
       if (health.reachable) {
         void syncTaskUpdate(id, patch, session).then((ok) => {
           setTasks((prev) =>
@@ -733,7 +734,7 @@ export function NofiraWorkspace() {
           (item) => item.id !== id && item.parentTaskId !== id
         )
       );
-      syncEngine.record("delete", { id });
+      if (health.reachable) syncEngine.record("delete", { id });
 
       const undoTarget = removed[0];
       if (undoTarget) {
@@ -801,13 +802,15 @@ export function NofiraWorkspace() {
         }));
 
         for (const item of reindexed) {
-          syncEngine.record("update", { id: item.id, position: item.position });
+          if (health.reachable) {
+            syncEngine.record("update", { id: item.id, position: item.position });
+          }
         }
 
         return [...others, ...reindexed];
       });
     },
-    [activeWorkspace.id]
+    [activeWorkspace.id, health.reachable]
   );
 
   const handleCreateWorkspace = () => {
