@@ -149,7 +149,7 @@ export function KeyboardShortcuts({
       title="Keyboard shortcuts (?)"
       aria-label="Keyboard shortcuts"
       className={`fixed bottom-5 right-5 z-40 items-center gap-2 rounded-full border border-[var(--hairline)] bg-[var(--card)] px-3 py-2 text-[11px] font-medium text-[var(--ink-2)] shadow-[var(--card-shadow)] backdrop-blur-xl transition-colors hover:bg-[var(--card-hover)] hover:text-[var(--ink)] ${
-        selectedTaskId ? "hidden md:flex" : "hidden sm:flex"
+        selectedTaskId ? "hidden md:flex" : "hidden md:flex"
       }`}
     >
       <Keyboard className="h-3.5 w-3.5" />

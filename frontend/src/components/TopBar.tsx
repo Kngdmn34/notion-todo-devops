@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
   BookOpen,
+  Gauge,
   Kanban,
   ListTodo,
   Menu,
+  Monitor,
   Moon,
   RefreshCw,
   Settings,
@@ -14,7 +16,6 @@ import {
   Table2,
   UserPlus,
   Users,
-  Gauge,
 } from "lucide-react";
 import type {
   AccessRole,
@@ -37,8 +38,8 @@ interface TopBarProps {
   onOpenPeople: () => void;
   onOpenCapacity: () => void;
   onOpenNotes: () => void;
-  isDarkMode: boolean;
-  onSetTheme: (mode: "light" | "dark") => void;
+  themeMode: "system" | "light" | "dark";
+  onSetTheme: (mode: "system" | "light" | "dark") => void;
   syncStatus: { pending: number; synced: boolean };
 }
 
@@ -69,7 +70,7 @@ export function TopBar({
   onOpenPeople,
   onOpenCapacity,
   onOpenNotes,
-  isDarkMode,
+  themeMode,
   onSetTheme,
   syncStatus,
 }: TopBarProps) {
@@ -83,9 +84,15 @@ export function TopBar({
       ? "on"
       : "off";
 
-  // The toolbar's backdrop-filter creates a containing block for fixed
-  // children, so the popover is anchored and dismissed via a document
-  // listener instead of a fixed backdrop.
+  
+  const isDarkMode = useMemo(() => {
+    if (themeMode === "light") return false;
+    if (themeMode === "dark") return true;
+    if (typeof window === "undefined") return false;
+    return window.matchMedia("(prefers-color-scheme: dark)").matches;
+  }, [themeMode]);
+
+
   useEffect(() => {
     if (!settingsOpen) return;
 
@@ -177,6 +184,12 @@ export function TopBar({
           })}
         </div>
 
+       
+
+       
+
+       
+
         <div>
           <button
             type="button"
@@ -198,100 +211,134 @@ export function TopBar({
               aria-label="Settings"
               className="absolute right-0 top-[38px] z-40 w-[248px] max-w-[calc(100vw-16px)] rounded-xl border border-[var(--hairline-strong)] bg-[var(--panel-solid)] p-3 shadow-[0_18px_38px_-16px_rgba(0,0,0,0.45)]"
             >
-              <p className="text-[10px] font-medium uppercase tracking-[0.08em] text-[var(--ink-3)]">
-                Appearance
-              </p>
-              <div className="segmented mt-1.5 w-full">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSetTheme("light");
-                  }}
-                  aria-pressed={!isDarkMode}
-                  aria-label="Switch to light mode"
-                  data-active={!isDarkMode}
-                  className="segmented-item relative flex-1 justify-center"
-                >
-                  {!isDarkMode ? (
-                    <span className="segmented-pill" aria-hidden="true" />
-                  ) : null}
-                  <span className="relative z-10 flex items-center gap-1.5">
-                    <Sun className="h-3.5 w-3.5" />
-                    Light
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSetTheme("dark");
-                  }}
-                  aria-pressed={isDarkMode}
-                  aria-label="Switch to dark mode"
-                  data-active={isDarkMode}
-                  className="segmented-item relative flex-1 justify-center"
-                >
-                  {isDarkMode ? (
-                    <span className="segmented-pill" aria-hidden="true" />
-                  ) : null}
-                  <span className="relative z-10 flex items-center gap-1.5">
-                    <Moon className="h-3.5 w-3.5" />
-                    Dark
-                  </span>
-                </button>
-              </div>
-
-              <div className="mt-3 overflow-hidden rounded-lg border border-[var(--hairline)]">
-                <div className="flex items-center justify-between gap-2 px-2.5 py-2">
-                  <span className="flex items-center gap-2 text-[11.5px] text-[var(--ink-2)]">
-                    <span className="live-dot" data-state={syncState} />
-                    Sync
-                  </span>
-                  <span className="text-[11px] font-medium text-[var(--ink)]">
-                    {syncStatus.pending > 0
-                      ? `${syncStatus.pending} pending`
-                      : "Synced"}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2 border-t border-[var(--hairline)] px-2.5 py-1.5">
-                  <span className="flex min-w-0 items-center gap-2 text-[11.5px] text-[var(--ink-2)]">
-                    <span
-                      className="h-[7px] w-[7px] shrink-0 rounded-full"
-                      style={{
-                        background: health.reachable
-                          ? "var(--accent)"
-                          : "var(--warning)",
-                        boxShadow: health.reachable
-                          ? "0 0 0 2px var(--accent-glow)"
-                          : "0 0 0 2px rgba(255, 159, 10, 0.16)",
-                      }}
-                    />
-                    API
-                  </span>
-                  <span className="flex min-w-0 items-center gap-1">
-                    <span className="truncate text-[11px] font-medium text-[var(--ink)]">
-                      {health.statusText}
-                    </span>
+              <div className="space-y-3">
+                {/* Appearance */}
+                <div>
+                  <p className="text-[10px] font-medium uppercase tracking-[0.08em] text-[var(--ink-3)]">
+                    Appearance
+                  </p>
+                  <div className="segmented mt-1.5 w-full">
                     <button
                       type="button"
-                      onClick={onRefreshHealth}
-                      title="Re-check backend API health"
-                      aria-label="Re-check backend API health"
-                      className="icon-btn !h-6 !w-6"
+                      onClick={() => {
+                        onSetTheme("light");
+                      }}
+                      aria-pressed={!isDarkMode && themeMode !== "system"}
+                      aria-label="Switch to light mode"
+                      data-active={!isDarkMode && themeMode !== "system"}
+                      className="segmented-item relative flex-1 justify-center"
                     >
-                      <motion.span
-                        animate={{ rotate: health.reachable ? 0 : 360 }}
-                        transition={{
-                          duration: 0.6,
-                          repeat: health.reachable ? 0 : Infinity,
-                          ease: "linear",
-                        }}
-                        className="flex text-[var(--ink-3)]"
-                      >
-                        <RefreshCw className="h-3 w-3" />
-                      </motion.span>
+                      {!isDarkMode && themeMode !== "system" ? (
+                        <span className="segmented-pill" aria-hidden="true" />
+                      ) : null}
+                      <span className="relative z-10 flex items-center gap-1.5">
+                        <Sun className="h-3.5 w-3.5" />
+                        Light
+                      </span>
                     </button>
-                  </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSetTheme("dark");
+                      }}
+                      aria-pressed={isDarkMode && themeMode !== "system"}
+                      aria-label="Switch to dark mode"
+                      data-active={isDarkMode && themeMode !== "system"}
+                      className="segmented-item relative flex-1 justify-center"
+                    >
+                      {isDarkMode && themeMode !== "system" ? (
+                        <span className="segmented-pill" aria-hidden="true" />
+                      ) : null}
+                      <span className="relative z-10 flex items-center gap-1.5">
+                        <Moon className="h-3.5 w-3.5" />
+                        Dark
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSetTheme("system");
+                      }}
+                      aria-pressed={themeMode === "system"}
+                      aria-label="Follow system theme"
+                      data-active={themeMode === "system"}
+                      className="segmented-item relative flex-1 justify-center"
+                    >
+                      {themeMode === "system" ? (
+                        <span className="segmented-pill" aria-hidden="true" />
+                      ) : null}
+                      <span className="relative z-10 flex items-center gap-1.5">
+                        <Monitor className="h-3.5 w-3.5" />
+                        System
+                      </span>
+                    </button>
+                  </div>
                 </div>
+
+                {/* Sync & API status */}
+                <div className="overflow-hidden rounded-lg border border-[var(--hairline)]">
+                  <div className="flex items-center justify-between gap-2 px-2.5 py-2">
+                    <span className="flex items-center gap-2 text-[11.5px] text-[var(--ink-2)]">
+                      <span className="live-dot" data-state={syncState} />
+                      Sync
+                    </span>
+                    <span className="text-[11px] font-medium text-[var(--ink)]">
+                      {syncStatus.pending > 0
+                        ? `${syncStatus.pending} pending`
+                        : "Synced"}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 border-t border-[var(--hairline)] px-2.5 py-1.5">
+                    <span className="flex min-w-0 items-center gap-2 text-[11.5px] text-[var(--ink-2)]">
+                      <span
+                        className="h-[7px] w-[7px] shrink-0 rounded-full"
+                        style={{
+                          background: health.reachable
+                            ? "var(--accent)"
+                            : "var(--warning)",
+                          boxShadow: health.reachable
+                            ? "0 0 0 2px var(--accent-glow)"
+                            : "0 0 0 2px rgba(255, 159, 10, 0.16)",
+                        }}
+                      />
+                      API
+                    </span>
+                    <span className="flex min-w-0 items-center gap-1">
+                      <span className="truncate text-[11px] font-medium text-[var(--ink)]">
+                        {health.statusText}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={onRefreshHealth}
+                        title="Re-check backend API health"
+                        aria-label="Re-check backend API health"
+                        className="icon-btn !h-6 !w-6"
+                      >
+                        <motion.span
+                          animate={{ rotate: health.reachable ? 0 : 360 }}
+                          transition={{
+                            duration: 0.6,
+                            repeat: health.reachable ? 0 : Infinity,
+                            ease: "linear",
+                          }}
+                          className="flex text-[var(--ink-3)]"
+                        >
+                          <RefreshCw className="h-3 w-3" />
+                        </motion.span>
+                      </button>
+                    </span>
+                  </div>
+                </div>
+
+                {/* Account / Sign in */}
+                <button
+                  type="button"
+                  onClick={onOpenAuthModal}
+                  className="flex w-full items-center gap-2 rounded-lg border border-[var(--hairline)] bg-[var(--field)] px-2.5 py-2 text-[11.5px] font-medium text-[var(--ink)] hover:bg-[var(--hover)] transition-colors"
+                >
+                  <UserPlus className="h-3.5 w-3.5" />
+                  {session.mode === "guest" ? "Sign in" : "Account"}
+                </button>
               </div>
             </div>
           ) : null}
@@ -328,16 +375,7 @@ export function TopBar({
             <Users className="h-4 w-4" />
           </button>
         ) : null}
-        <button
-          type="button"
-          onClick={onOpenAuthModal}
-          className="btn btn-dark !h-[30px] !px-2.5 ml-0.5"
-        >
-          <UserPlus className="h-3.5 w-3.5" />
-          <span className="hidden md:inline">
-            {session.mode === "guest" ? "Sign in" : "Account"}
-          </span>
-        </button>
+        
       </div>
     </header>
   );

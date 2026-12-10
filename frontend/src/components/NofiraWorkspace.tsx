@@ -207,7 +207,7 @@ export function NofiraWorkspace() {
     return systemPrefersDark;
   }, [themeMode, systemPrefersDark]);
 
-  const setThemeModeDirect = useCallback((mode: "light" | "dark") => {
+  const setThemeModeDirect = useCallback((mode: "system" | "light" | "dark") => {
     setThemeMode(mode);
   }, []);
 
@@ -970,7 +970,7 @@ export function NofiraWorkspace() {
             onOpenPeople={() => setPeopleOpen(true)}
             onOpenCapacity={() => setCapacityOpen(true)}
             onOpenNotes={() => setNotesOpen(true)}
-            isDarkMode={isDarkMode}
+            themeMode={themeMode}
             onSetTheme={setThemeModeDirect}
             syncStatus={
               hydrated
