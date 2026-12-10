@@ -19,6 +19,30 @@ export async function query<T extends QueryResultRow = QueryResultRow>(
   return pool.query<T>(text, params);
 }
 
+/**
+ * Runs `fn` inside a single transaction, rolling back if it throws.
+ *
+ * Needed wherever several statements must land together: a purge that deletes
+ * the note but fails to delete its image bytes would leak storage permanently,
+ * because nothing would point at those rows any more.
+ */
+export async function withTransaction<T>(
+  fn: (tx: <R extends QueryResultRow = QueryResultRow>(text: string, params?: unknown[]) => Promise<QueryResult<R>>) => Promise<T>,
+): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await fn((text, params) => client.query(text, params));
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 export interface DbHealthResult {
   ok: boolean;
   latencyMs?: number;

@@ -10,7 +10,7 @@ export interface SyncQueueItem {
   retryCount: number;
 }
 
-const STORAGE_KEY = "notion_todo_sync_queue_v1";
+const STORAGE_KEY = "nofira_sync_queue_v1";
 const MAX_RETRIES = 5;
 
 export class SyncEngine {
@@ -67,6 +67,16 @@ export class SyncEngine {
 
   getPendingCount(): number {
     return this.queue.filter((q) => q.retryCount < MAX_RETRIES).length;
+  }
+
+  /** Returns how many pending entries exist for a given task id (for pending badges). */
+  pendingFor(taskId: string): number {
+    return this.queue.filter((q) => q.task.id === taskId && q.retryCount < MAX_RETRIES).length;
+  }
+
+  /** Check whether a given task id has any pending sync entry. */
+  isPending(taskId: string): boolean {
+    return this.pendingFor(taskId) > 0;
   }
 
   isOnline(): boolean {

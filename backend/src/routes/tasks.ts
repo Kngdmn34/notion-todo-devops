@@ -4,9 +4,12 @@ import { requireSession } from '../middleware/auth';
 import { HttpError } from '../middleware/errorHandler';
 import { query } from '../db/pool';
 import {
+  ACCESS,
   assertTaskAccess,
-  listOwnedWorkspaceIds,
+  hasPermission,
+  listAccessibleWorkspaces,
   resolveOwnedWorkspace,
+  resolveWorkspaceRole,
   scopeFromAuthContext,
 } from '../services/workspaceAccess';
 import { broadcastEvent } from './sse';
@@ -42,6 +45,16 @@ function mapTaskRow(row: TaskRow) {
   const tags = Array.isArray(props.tags)
     ? props.tags.filter((tag): tag is string => typeof tag === 'string')
     : [];
+  const scheduledFor =
+    typeof props.scheduledFor === 'string' ? props.scheduledFor : undefined;
+  const estMinutes =
+    typeof props.estMinutes === 'number' ? props.estMinutes : undefined;
+  const energyLevel =
+    props.energyLevel === 'low' ||
+    props.energyLevel === 'medium' ||
+    props.energyLevel === 'high'
+      ? props.energyLevel
+      : undefined;
 
   return {
     id: row.id,
@@ -57,6 +70,9 @@ function mapTaskRow(row: TaskRow) {
     position: row.position,
     tags,
     properties: props,
+    scheduledFor,
+    estMinutes,
+    energyLevel,
     dueDate: row.due_at ? new Date(row.due_at).toISOString() : undefined,
     dueAt: row.due_at,
     completedAt: row.completed_at,
@@ -89,6 +105,11 @@ const createTaskSchema = z.object({
   properties: z.record(z.unknown()).optional().default({}),
   dueDate: z.string().nullable().optional(),
   dueAt: z.string().datetime().nullable().optional(),
+  /** HH:MM slot within the day, assigned by Plan My Day. */
+  scheduledFor: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().optional(),
+  /** Planned effort in minutes, used for daily capacity. */
+  estMinutes: z.number().int().min(0).max(24 * 60).nullable().optional(),
+  energyLevel: z.enum(['low', 'medium', 'high']).nullable().optional(),
 });
 
 const updateTaskSchema = z.object({
@@ -106,6 +127,12 @@ const updateTaskSchema = z.object({
   dueDate: z.string().nullable().optional(),
   dueAt: z.string().datetime().nullable().optional(),
   isArchived: z.boolean().optional(),
+  /** HH:MM slot within the day, assigned by Plan My Day. */
+  scheduledFor: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().optional(),
+  /** Planned effort in minutes, used for daily capacity. */
+  estMinutes: z.number().int().min(0).max(24 * 60).nullable().optional(),
+  energyLevel: z.enum(['low', 'medium', 'high']).nullable().optional(),
+  parentTaskId: z.string().uuid().nullable().optional(),
 });
 
 tasksRouter.get(
@@ -117,8 +144,8 @@ tasksRouter.get(
         typeof req.query.workspaceId === 'string' ? req.query.workspaceId : undefined;
       const includeArchived = req.query.includeArchived === 'true';
 
-      const ownedIds = await listOwnedWorkspaceIds(scope);
-      if (ownedIds.length === 0) {
+      const accessible = await listAccessibleWorkspaces(scope);
+      if (accessible.length === 0) {
         res.status(200).json({ tasks: [] });
         return;
       }
@@ -131,13 +158,14 @@ tasksRouter.get(
         params.push(resolvedWorkspaceId);
         conditions.push(`workspace_id = $${params.length}`);
       } else {
-        params.push(ownedIds);
+        params.push(accessible.map((w) => w.id));
         conditions.push(`workspace_id = ANY($${params.length}::uuid[])`);
       }
 
       if (!includeArchived) {
         conditions.push('is_archived = FALSE');
       }
+      conditions.push('deleted_at IS NULL');
 
       const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
       const result = await query<TaskRow>(
@@ -157,6 +185,47 @@ tasksRouter.get(
   },
 );
 
+/** POST /api/v1/tasks/:id/restore — undo a soft delete, subtree included. */
+tasksRouter.post(
+  '/:id/restore',
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const taskId = z.string().uuid().parse(req.params.id);
+      const scope = getScope(req);
+
+      const { rows } = await query<{ workspace_id: string }>(
+        'SELECT workspace_id FROM tasks WHERE id = $1',
+        [taskId],
+      );
+      const target = rows[0];
+      if (!target) throw new HttpError(404, 'Task not found');
+
+      const workspaceId = await assertTaskAccess(taskId, scope, 'edit');
+
+      const result = await query<{ id: string }>(
+        `WITH RECURSIVE subtree AS (
+           SELECT id FROM tasks WHERE id = $1
+           UNION ALL
+           SELECT t.id FROM tasks t
+           JOIN subtree s ON t.parent_task_id = s.id
+         )
+         UPDATE tasks
+         SET deleted_at = NULL, updated_at = NOW()
+         WHERE id IN (SELECT id FROM subtree) AND deleted_at IS NOT NULL
+         RETURNING id`,
+        [taskId],
+      );
+
+      const restoredIds = result.rows.map((row) => row.id);
+      broadcastEvent(workspaceId, 'task.restored', { taskId, restoredIds });
+
+      res.status(200).json({ restoredIds });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
 tasksRouter.post(
   '/',
   async (req: Request, res: Response, next: NextFunction): Promise<void> => {
@@ -164,7 +233,13 @@ tasksRouter.post(
       const scope = getScope(req);
       const input = createTaskSchema.parse(req.body);
 
-      const resolvedWorkspaceId = await resolveOwnedWorkspace(input.workspaceId, scope, true);
+      // Creating is a write: a 'view' or 'comment' sharee must not get this far.
+      const resolvedWorkspaceId = await resolveOwnedWorkspace(
+        input.workspaceId,
+        scope,
+        true,
+        'edit',
+      );
 
       if (input.parentTaskId) {
         const parent = await query<{ id: string }>(
@@ -182,9 +257,18 @@ tasksRouter.post(
       const completedAt = status === 'done' ? new Date().toISOString() : null;
       const description = input.notes ?? input.description ?? '';
       const dueAt = input.dueDate ?? input.dueAt ?? null;
+      // Effort and scheduling live in the properties blob; without them here a
+      // task created with an estimate would silently lose it.
       const properties = {
         ...input.properties,
         ...(input.tags !== undefined ? { tags: input.tags } : {}),
+        ...(input.estMinutes !== undefined ? { estMinutes: input.estMinutes } : {}),
+        ...(input.scheduledFor !== undefined
+          ? { scheduledFor: input.scheduledFor }
+          : {}),
+        ...(input.energyLevel !== undefined
+          ? { energyLevel: input.energyLevel }
+          : {}),
       };
 
       const result = await query<TaskRow>(
@@ -219,7 +303,9 @@ tasksRouter.post(
       res.status(201).json({ task: mapTaskRow(created) });
 
       // Broadcast real-time update to connected clients.
-      broadcastEvent('task.created', { task: mapTaskRow(created) });
+      broadcastEvent(resolvedWorkspaceId, 'task.created', {
+        task: mapTaskRow(created),
+      });
     } catch (err) {
       next(err);
     }
@@ -234,7 +320,7 @@ tasksRouter.patch(
       const scope = getScope(req);
       const input = updateTaskSchema.parse(req.body);
 
-      await assertTaskAccess(taskId, scope);
+      await assertTaskAccess(taskId, scope, 'edit');
 
       const updates: string[] = [];
       const params: unknown[] = [];
@@ -262,25 +348,29 @@ tasksRouter.patch(
       if (input.priority !== undefined) pushField('priority', input.priority);
       if (input.position !== undefined) pushField('position', input.position);
 
-      if (input.properties !== undefined && input.tags !== undefined) {
-        pushField(
-          'properties',
-          JSON.stringify({ ...input.properties, tags: input.tags }),
-          '::jsonb',
-        );
-      } else if (input.properties !== undefined) {
-        pushField('properties', JSON.stringify(input.properties), '::jsonb');
-      } else if (input.tags !== undefined) {
-        params.push(JSON.stringify(input.tags));
-        updates.push(
-          `properties = jsonb_set(COALESCE(properties, '{}'::jsonb), '{tags}', $${params.length}::jsonb, true)`,
-        );
-      }
-
       if (input.dueDate !== undefined || input.dueAt !== undefined) {
         pushField('due_at', input.dueDate ?? input.dueAt ?? null);
       }
       if (input.isArchived !== undefined) pushField('is_archived', input.isArchived);
+      if (input.parentTaskId !== undefined) {
+        pushField('parent_task_id', input.parentTaskId);
+      }
+
+      // Everything that lives in the properties JSONB blob — free-form properties,
+      // tags, and the scheduling fields Plan My Day writes — is merged into a
+      // single assignment. Postgres rejects two assignments to the same column.
+      const propertyPatch: Record<string, unknown> = {};
+      if (input.tags !== undefined) propertyPatch.tags = input.tags;
+      if (input.scheduledFor !== undefined) propertyPatch.scheduledFor = input.scheduledFor;
+      if (input.estMinutes !== undefined) propertyPatch.estMinutes = input.estMinutes;
+      if (input.energyLevel !== undefined) propertyPatch.energyLevel = input.energyLevel;
+      if (Object.keys(propertyPatch).length > 0 || input.properties !== undefined) {
+        params.push(JSON.stringify(propertyPatch));
+        params.push(JSON.stringify(input.properties ?? {}));
+        updates.push(
+          `properties = COALESCE(properties, '{}'::jsonb) || $${params.length - 1}::jsonb || $${params.length}::jsonb`,
+        );
+      }
 
       if (updates.length === 0) {
         throw new HttpError(400, 'No fields provided to update');
@@ -305,7 +395,9 @@ tasksRouter.patch(
       res.status(200).json({ task: mapTaskRow(updated) });
 
       // Broadcast real-time update to connected clients.
-      broadcastEvent('task.updated', { task: mapTaskRow(updated) });
+      broadcastEvent(updated.workspace_id, 'task.updated', {
+        task: mapTaskRow(updated),
+      });
     } catch (err) {
       next(err);
     }
@@ -319,18 +411,36 @@ tasksRouter.delete(
       const taskId = z.string().uuid().parse(req.params.id);
       const scope = getScope(req);
 
-      await assertTaskAccess(taskId, scope);
+      const workspaceId = await assertTaskAccess(taskId, scope, 'edit');
 
-      const result = await query('DELETE FROM tasks WHERE id = $1 RETURNING id', [taskId]);
+      // Soft delete: the row survives so the UI can offer Undo. Sub-tasks are
+      // trashed recursively in one statement, so restoring the parent brings
+      // the whole subtree back together.
+      const result = await query<{ id: string }>(
+        `WITH RECURSIVE subtree AS (
+           SELECT id FROM tasks WHERE id = $1 AND deleted_at IS NULL
+           UNION ALL
+           SELECT t.id FROM tasks t
+           JOIN subtree s ON t.parent_task_id = s.id
+           WHERE t.deleted_at IS NULL
+         )
+         UPDATE tasks
+         SET deleted_at = NOW(), updated_at = NOW()
+         WHERE id IN (SELECT id FROM subtree)
+         RETURNING id`,
+        [taskId],
+      );
 
       if (result.rowCount === 0) {
         throw new HttpError(404, 'Task not found');
       }
 
-      // Broadcast real-time update to connected clients.
-      broadcastEvent('task.deleted', { taskId });
+      const deletedIds = result.rows.map((row) => row.id);
 
-      res.status(204).send();
+      // Broadcast real-time update to connected clients.
+      broadcastEvent(workspaceId, 'task.deleted', { taskId, deletedIds });
+
+      res.status(200).json({ deletedIds });
     } catch (err) {
       next(err);
     }

@@ -9,11 +9,15 @@ RUN npm ci
 
 COPY . .
 
-ARG NEXT_PUBLIC_API_URL=http://127.0.0.1/api/v1
-ARG NEXT_PUBLIC_APP_NAME=Notion Todo
+ARG NEXT_PUBLIC_API_URL=/api/v1
+ARG NEXT_PUBLIC_APP_NAME=Nofira
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
     NEXT_PUBLIC_APP_NAME=$NEXT_PUBLIC_APP_NAME \
     NEXT_TELEMETRY_DISABLED=1
+
+# Server-side origin used by the /status probe and the /api rewrite.
+ARG BACKEND_ORIGIN=http://backend:4000
+ENV BACKEND_ORIGIN=$BACKEND_ORIGIN
 
 RUN npm run build
 
@@ -45,6 +49,6 @@ EXPOSE 3000
 
 # Health check: verify the Next.js server is responding
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD wget --no-verbose --tries=1 --spider http://localhost:3000/api/health || exit 1
+  CMD wget --no-verbose --tries=1 --spider http://127.0.0.1:3000/ || exit 1
 
 CMD ["node_modules/.bin/next", "start", "-p", "3000"]

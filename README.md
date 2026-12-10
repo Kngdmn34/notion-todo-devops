@@ -1,118 +1,133 @@
-# Notion-Inspired To-Do Application
+# Nofira
 
-Scalable Notion-like To-Do workspace built with Next.js, Node.js, PostgreSQL, Redis, and local AWS emulation via Floci.
+A calm, local-first task workspace. Capture tasks in plain words, see what is
+due today, and focus on one thing at a time.
 
-## Repository Structure
+Nofira is a portfolio project: a complete product (UI, API, database,
+deployment) built to show full-stack and infrastructure work end to end. It is
+single-user by design — no teams, no enterprise tier.
 
-```text
-devops/
-├── frontend/          # Next.js (App Router, TypeScript, Tailwind CSS) Notion-inspired UI
-├── backend/           # Node.js (TypeScript, Express/Fastify) API, PostgreSQL schema & Redis layer
-├── infra/             # Docker Compose, local Floci scripts, and AWS IaC / deployment manifests
-├── docs/              # Architecture, data model, and API contracts
-├── .env.example       # Shared environment template (Floci, Postgres, Redis, API, Frontend)
-└── package.json       # Root convenience scripts
-```
+## Try it
 
-## Local Floci Configuration
+**Live:** <https://nofira.vercel.app/welcome> — the real app in guest mode. No
+account or setup needed.
 
-- **Floci Gateway:** `http://127.0.0.1:4566` (always use `127.0.0.1` instead of `localhost` on this host)
-- **Floci UI:** `http://127.0.0.1:4500`
-- **Available Emulated Services:** `rds`, `elasticache`, `elb`/`elasticloadbalancing`, `secretsmanager`, `ssm`, `s3`, `sqs`, etc.
-
-## Quick Start
-
-1. Copy `.env.example` to `.env` (and configure `frontend/.env.local` / `backend/.env` as needed).
-2. Start infrastructure services in `infra/` (PostgreSQL & Redis).
-3. Install and run backend: `npm --prefix backend install && npm --prefix backend run dev` (default port `4000`).
-4. Install and run frontend: `npm --prefix frontend install && npm --prefix frontend run dev` (default port `3000`).
-
-## Production Deployment (Single Server)
-
-Deploy everything on one VPS with Docker Compose (`restart: always` for always-on):
+### Browser preview (fastest)
 
 ```bash
-# On your VPS
-git clone https://github.com/Kngdmn34/notion-todo-devops.git
-cd notion-todo-devops/infra
+cd frontend
+npm install
+npm run dev
+```
 
-# Copy env example and fill in production values
-cp .env.example .env
-# Edit infra/.env: DOMAIN, CERTBOT_EMAIL, DB_SECRET_ARN, POSTGRES_*
+Open <http://localhost:3000> and visit `/welcome` for the product tour. The app
+runs in guest mode: everything is stored in your browser, no database needed.
 
-# Build and start
+### Full stack with Docker
+
+```bash
+docker compose -f infra/docker-compose.demo.yml up -d --build
+```
+
+Open <http://localhost:8080>. This starts the real stack — Next.js, Express,
+PostgreSQL 17, Redis 7 and Nginx — and applies the SQL migrations on first
+boot. No cloud account, secrets, or `.env` file required. The first build takes
+a few minutes.
+
+Stop it with:
+
+```bash
+docker compose -f infra/docker-compose.demo.yml down
+```
+
+## Features
+
+- **Capture in plain words** — one line, parsed as you type:
+  `Pay rent tomorrow !high #home`
+- **Smart lists** — Today, Inbox, Upcoming, Someday, and custom lists, derived
+  from due dates and task state rather than stored by hand.
+- **Three views** — list, board, and table over the same data.
+- **Focus mode** — one task, full screen, optional timer.
+- **Notes** — block-based notes with image attachments.
+- **Local-first** — works offline in the browser and syncs to the API when it
+  is reachable; the UI shows a quiet connection state instead of errors.
+- **Accessible, calm UI** — light and dark themes, keyboard-first, respects
+  `prefers-reduced-motion`.
+
+## Architecture
+
+```
+Browser ──► Nginx (TLS, rate limiting, load balancing)
+              ├─► Next.js frontend (App Router, server-rendered UI)
+              └─► Express API ──► PostgreSQL (data)
+                               └─► Redis (rate limits, SSE fan-out)
+                               └─► S3 (note images)
+```
+
+In production the API runs as two replicas behind Nginx with weighted traffic
+shifting for blue-green deploys. The full system design, including the AWS
+services used for the real deployment, is documented in the app at
+`/welcome/technical`.
+
+## Repository layout
+
+```
+frontend/   Next.js 14 (App Router, TypeScript, Tailwind CSS, framer-motion)
+backend/    Express + TypeScript API, SQL schema and migrations
+infra/      Docker Compose (demo, dev, production), Nginx, blue-green script
+scripts/    AWS helpers: ECR push, ECS deploy, ALB target management
+docs/       Architecture notes and diagrams
+```
+
+## Configuration
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `NEXT_PUBLIC_API_URL` | `/api/v1` | Same-origin API path. Next proxies it in development; Nginx routes it in production. |
+| `BACKEND_ORIGIN` | `http://127.0.0.1:4000` | Where the Next server reaches the API. |
+| `DATABASE_URL` | — | PostgreSQL connection string. |
+| `REDIS_URL` | `redis://127.0.0.1:6379` | Redis for rate limits and SSE. |
+| `JWT_SECRET` | dev default | Signing key for sessions. Required in production. |
+| `DB_SECRET_ARN` | — | Optional. When set, database credentials and `JWT_SECRET` are loaded from AWS Secrets Manager at boot. |
+
+The browser never calls the API origin directly. Next rewrites `/api/v1` in
+development and Nginx routes it in production, so there is no CORS traffic and
+a stopped backend does not produce console noise.
+
+## Database
+
+Migrations live in `backend/db/migrations` and are written to be idempotent, so
+they can be re-applied safely. The demo stack runs them automatically; apply
+them by hand with:
+
+```bash
+docker compose -f infra/docker-compose.demo.yml run --rm migrate
+```
+
+## Production deployment
+
+`infra/docker-compose.prod.yml` describes the real topology: two API replicas,
+Nginx with weighted upstreams, Redis, PostgreSQL, and Prometheus/Grafana for
+observability. `infra/scripts/bluegreen.sh` moves traffic between replicas
+after health checks pass.
+
+Credentials come from AWS Secrets Manager (`DB_SECRET_ARN`); nothing sensitive
+is baked into the images. The API refuses to start in production with default
+credentials.
+
+```bash
+cd infra
+cp .env.example .env   # set POSTGRES_*, DB_SECRET_ARN, AWS_REGION, DOMAIN
 docker compose -f docker-compose.prod.yml up -d --build
-
-# Verify
-curl -I https://yourdomain.com/health
+curl -I https://your-domain.example/health
 ```
 
-Services exposed publicly: **Nginx only** (ports 80 + 443). Postgres, Redis, and Floci bind to `127.0.0.1` only and are reached by backends over the internal Docker network. Let's Encrypt handles HTTPS via Certbot.
+## Continuous integration
 
-### Free ($0) hosting options
+GitHub Actions runs lint, typecheck, and Docker image builds on pushes and pull
+requests to `main` and `develop` (`.github/workflows/ci.yml`).
 
-- **Home server + Cloudflare Tunnel** (recommended for your case) — run on spare hardware at home; Cloudflare Tunnel exposes it publicly with **no open router ports, no credit card, truly $0**. See `scripts/deploy_home.sh` and `infra/.env.example` for setup steps.
-- **Oracle Cloud Free Tier** — 4 OCPU ARM + 24 GB RAM, always free (credit card required for identity verification, not charged).
+## License
 
-## Architecture Overview
-
-```mermaid
-flowchart TB
-    subgraph Client ["Public Internet / Browser"]
-        UI[Frontend<br/>Next.js]
-    end
-
-    subgraph Edge ["Edge (Public)"]
-        Nginx[Nginx Reverse Proxy<br/>Port 80 → 443]
-        Certbot[Certbot / Let's Encrypt<br/>HTTPS certificates]
-    end
-
-    subgraph App ["Single VPS — Docker Compose (private network)"]
-        B1[Backend-1<br/>Node.js :4000]
-        B2[Backend-2<br/>Node.js :4001]
-    end
-
-    subgraph Data ["Data Layer (127.0.0.1 only)"]
-        PG[(PostgreSQL 19<br/>pgdata volume)]
-        Redis[(Redis 7<br/>redisdata volume)]
-    end
-
-    subgraph Floci ["Floci AWS Emulator<br/>127.0.0.1:4566"]
-        SM[Secrets Manager<br/>DB creds + JWT]
-        TG[Target Group<br/>backend targets]
-        ECR[ECR Repositories<br/>backend / frontend images]
-    end
-
-    UI -->|HTTPS| Nginx
-    Nginx --> B1
-    Nginx --> B2
-    B1 -->|SQL| PG
-    B1 -->|Rate limiting| Redis
-    B2 -->|SQL| PG
-    B2 -->|Rate limiting| Redis
-    B1 -->|Get secret / register targets| SM
-    B1 --> TG
-    SM -.->|Persistent state| FV[(floci-data<br/>named volume)]
-    PG -.-> PGV[(pgdata<br/>named volume)]
-    Redis -.-> RV[(redisdata<br/>named volume)]
-
-    classDef edge fill:#fff3e0,stroke:#e65100,stroke-width:2px
-    classDef app fill:#e8f5e9,stroke:#1b5e20,stroke-width:2px
-    classDef data fill:#f3e5f5,stroke:#4a148c,stroke-width:2px
-    classDef floci fill:#ffebee,stroke:#b71c1c,stroke-width:2px
-
-    class Nginx,Certbot edge
-    class B1,B2 app
-    class PG,Redis data
-    class SM,TG,ECR floci
-```
-
-Full diagram with local Floci setup is in `docs/ARCHITECTURE.mmd`.
-
-## What's in this repo
-
-- **Backend**: Express + TypeScript, custom JWT auth, email verification (dev-mode link logged to container stdout), Prisma ORM, PostgreSQL, Redis rate limiting.
-- **Frontend**: Next.js App Router + TypeScript + Tailwind + framer-motion animations, guest + authenticated modes.
-- **Infrastructure**: Docker Compose (dev + prod), Nginx load balancer + rate limiting, Floci local AWS emulator, named volumes for persistence.
-- **CI**: GitHub Actions — lint → typecheck → build & push Docker images to GHCR.
-- **Docs**: `docs/ARCHITECTURE.mmd` — Mermaid system design diagram.
+Portfolio project, shared for review. Please ask before reusing it as a
+template.

@@ -17,32 +17,7 @@ interface AuthGuestModalProps {
   onSessionChange: (next: SessionState) => void;
 }
 
-const modalOverlayVariants = {
-  hidden: { opacity: 0 },
-  visible: { opacity: 1 },
-  exit: { opacity: 0 },
-} as const;
-
-const modalContentVariants = {
-  hidden: { opacity: 0, y: 20, scale: 0.95 },
-  visible: {
-    opacity: 1,
-    y: 0,
-    scale: 1,
-    transition: { type: "spring", stiffness: 400, damping: 26 },
-  },
-  exit: { opacity: 0, y: 20, scale: 0.95 },
-} as const;
-
-const tabVariants = {
-  hidden: { opacity: 0, x: -10 },
-  visible: { opacity: 1, x: 0 },
-} as const;
-
-const buttonVariants = {
-  hover: { scale: 1.05 },
-  tap: { scale: 0.95 },
-} as const;
+const TABS = ["guest", "login", "register"] as const;
 
 export function AuthGuestModal({
   open,
@@ -50,13 +25,12 @@ export function AuthGuestModal({
   session,
   onSessionChange,
 }: AuthGuestModalProps) {
-  const [tab, setTab] = useState<"login" | "register" | "guest">("guest");
+  const [tab, setTab] = useState<(typeof TABS)[number]>("guest");
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
-  const [registrationPending, setRegistrationPending] = useState(false);
 
   if (!open) return null;
 
@@ -85,131 +59,117 @@ export function AuthGuestModal({
     e.preventDefault();
     setSubmitting(true);
     setFeedback(null);
-    setRegistrationPending(false);
 
     const res =
       tab === "login"
         ? await loginWithPassword(email, password)
-        : await registerAccount(displayName || "Workspace User", email, password);
+        : await registerAccount(
+            displayName || "Workspace User",
+            email,
+            password
+          );
 
     setSubmitting(false);
     if (res.session) {
       onSessionChange(res.session);
       onClose();
     } else if (res.needsVerification) {
-      // Registration succeeded but email verification is pending.
       setFeedback(`${res.error} A verification link was sent to ${email}.`);
-      setRegistrationPending(true);
     } else {
       setFeedback(res.error || "Unable to sign in right now.");
     }
   };
 
   return (
-    <motion.div
-      initial="hidden"
-      animate="visible"
-      exit="exit"
-      variants={modalOverlayVariants}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-4 backdrop-blur-[1px]"
-    >
+    <div className="modal-backdrop" onClick={onClose}>
       <motion.div
-        initial="hidden"
-        animate="visible"
-        exit="exit"
-        variants={modalContentVariants}
-        className="w-full max-w-md rounded-xl border border-[#e9e9e7] bg-white p-5 shadow-lg"
+        initial={{ opacity: 0, y: 14, scale: 0.97 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ type: "spring", stiffness: 400, damping: 32 }}
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Workspace access"
+        className="sheet"
       >
-        <div className="flex items-start justify-between">
+        <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 className="text-base font-semibold text-[#37352f]">
-              Workspace Access & Guest Mode
-            </h2>
-            <p className="mt-0.5 text-xs text-[#787774]">
-              Current mode:{" "}
-              <span className="font-medium text-[#37352f]">
-                {session.mode === "guest" ? "Guest Session" : session.email}
-              </span>
+            <h2 className="sheet-title">Workspace access</h2>
+            <p className="sheet-subtitle">
+              {session.mode === "guest"
+                ? "You are browsing in a scoped guest session."
+                : `Signed in as ${session.email ?? session.displayName}.`}
             </p>
           </div>
-          <motion.button
-            whileHover={buttonVariants.hover}
-            whileTap={buttonVariants.tap}
+          <button
             type="button"
             onClick={onClose}
-            className="rounded p-1 text-[#787774] hover:bg-[#efefed] transition-colors"
+            className="icon-btn"
+            aria-label="Close"
           >
             <X className="h-4 w-4" />
-          </motion.button>
+          </button>
         </div>
 
-        <div className="mt-4 flex rounded-md border border-[#e9e9e7] bg-[#fbfbfa] p-0.5 text-xs">
-          {(["guest", "login", "register"] as const).map((t) => (
-            <motion.button
-              key={t}
-              whileHover={buttonVariants.hover}
-              whileTap={buttonVariants.tap}
-              type="button"
-              onClick={() => {
-                setTab(t);
-                setFeedback(null);
-              }}
-              initial="hidden"
-              animate="visible"
-              variants={tabVariants}
-              className={`flex-1 rounded py-1.5 font-medium capitalize transition-colors ${
-                tab === t
-                  ? "bg-white text-[#37352f] shadow-2xs"
-                  : "text-[#787774] hover:text-[#37352f]"
-              }`}
-            >
-              {t === "guest" ? "Guest Mode" : t === "login" ? "Sign In" : "Register"}
-            </motion.button>
-          ))}
+        <div className="segmented mt-4 w-full">
+          {TABS.map((t) => {
+            const active = tab === t;
+            return (
+              <button
+                key={t}
+                type="button"
+                onClick={() => {
+                  setTab(t);
+                  setFeedback(null);
+                }}
+                data-active={active}
+                className="segmented-item !h-8 flex-1 justify-center"
+              >
+                {active ? (
+                  <motion.span
+                    layoutId="auth-tab-pill"
+                    className="segmented-pill"
+                    transition={{ type: "spring", stiffness: 500, damping: 38 }}
+                  />
+                ) : null}
+                <span className="relative z-10">
+                  {t === "guest" ? "Guest" : t === "login" ? "Sign in" : "Register"}
+                </span>
+              </button>
+            );
+          })}
         </div>
 
         {tab === "guest" ? (
-          <motion.div
-            initial="hidden"
-            animate="visible"
-            variants={modalContentVariants}
-            className="mt-4 space-y-3"
-          >
-            <div className="rounded-lg border border-[#e9e9e7] bg-[#fbfbfa] p-3 text-xs text-[#5f5e5b]">
-              <div className="flex items-center gap-2 font-medium text-[#37352f]">
-                <ShieldCheck className="h-4 w-4 text-[#2383e2]" />
-                <span>7-day scoped Guest Session</span>
+          <div className="mt-4 space-y-3">
+            <div className="rounded-[12px] border border-[var(--hairline)] bg-[var(--field)] p-3.5">
+              <div className="flex items-center gap-2 text-[12px] font-medium text-[var(--ink)]">
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--accent-glow)]">
+                  <ShieldCheck className="h-3.5 w-3.5 text-[var(--accent)]" />
+                </span>
+                7-day guest session
               </div>
-              <p className="mt-1 leading-relaxed">
-                Explore, edit blocks, and test optimistic task updates immediately.
-                When the backend API is running on{" "}
-                <code className="font-mono text-[11px]">127.0.0.1:4000</code>,
-                guest tokens sync with PostgreSQL & Redis.
+              <p className="mt-2 text-[11.5px] leading-relaxed text-[var(--ink-2)]">
+                Explore, edit tasks, and test optimistic updates right away.
+                When the API is running, guest tokens sync with PostgreSQL and
+                Redis automatically.
               </p>
             </div>
-            <motion.button
-              whileHover={buttonVariants.hover}
-              whileTap={buttonVariants.tap}
+            <button
               type="button"
               disabled={submitting}
               onClick={handleGuestContinue}
-              className="w-full rounded-md bg-[#37352f] py-2 text-sm font-medium text-white hover:bg-[#2f2d28] disabled:opacity-60 transition-colors"
+              className="btn btn-primary !h-9 w-full"
             >
-              {submitting ? "Starting Guest Session..." : "Continue as Guest"}
-            </motion.button>
-          </motion.div>
+              {submitting ? "Starting session…" : "Continue as guest"}
+            </button>
+          </div>
         ) : (
-          <motion.form
-            initial="hidden"
-            animate="visible"
-            variants={modalContentVariants}
-            onSubmit={handleAuthSubmit}
-            className="mt-4 space-y-3"
-          >
+          <form onSubmit={handleAuthSubmit} className="mt-4 space-y-3">
             {tab === "register" ? (
               <div>
-                <label className="block text-xs font-medium text-[#5f5e5b]">
-                  Display Name
+                <label className="mb-1 block text-[11px] font-medium text-[var(--ink-2)]">
+                  Display name
                 </label>
                 <input
                   type="text"
@@ -217,13 +177,13 @@ export function AuthGuestModal({
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   placeholder="Alex Rivera"
-                  className="mt-1 w-full rounded-md border border-[#e9e9e7] px-3 py-1.5 text-sm focus:border-[#2383e2] focus:outline-none"
+                  className="input"
                 />
               </div>
             ) : null}
 
             <div>
-              <label className="block text-xs font-medium text-[#5f5e5b]">
+              <label className="mb-1 block text-[11px] font-medium text-[var(--ink-2)]">
                 Email
               </label>
               <input
@@ -232,12 +192,12 @@ export function AuthGuestModal({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
-                className="mt-1 w-full rounded-md border border-[#e9e9e7] px-3 py-1.5 text-sm focus:border-[#2383e2] focus:outline-none"
+                className="input"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[#5f5e5b]">
+              <label className="mb-1 block text-[11px] font-medium text-[var(--ink-2)]">
                 Password
               </label>
               <input
@@ -247,32 +207,30 @@ export function AuthGuestModal({
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="mt-1 w-full rounded-md border border-[#e9e9e7] px-3 py-1.5 text-sm focus:border-[#2383e2] focus:outline-none"
+                className="input"
               />
             </div>
 
             {feedback ? (
-              <p className="rounded-md bg-[#fdecc8]/70 px-3 py-2 text-xs text-[#9a6700]">
+              <p className="rounded-[9px] bg-[rgba(255,159,10,0.12)] px-3 py-2 text-[11.5px] leading-relaxed text-[var(--warning)]">
                 {feedback}
               </p>
             ) : null}
 
-            <motion.button
-              whileHover={buttonVariants.hover}
-              whileTap={buttonVariants.tap}
+            <button
               type="submit"
               disabled={submitting}
-              className="w-full rounded-md bg-[#37352f] py-2 text-sm font-medium text-white hover:bg-[#2f2d28] disabled:opacity-60 transition-colors"
+              className="btn btn-primary !h-9 w-full"
             >
               {submitting
-                ? "Connecting..."
+                ? "Connecting…"
                 : tab === "login"
-                ? "Sign In"
-                : "Create Account"}
-            </motion.button>
-          </motion.form>
+                ? "Sign in"
+                : "Create account"}
+            </button>
+          </form>
         )}
       </motion.div>
-    </motion.div>
+    </div>
   );
 }

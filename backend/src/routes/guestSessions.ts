@@ -14,9 +14,13 @@ const createGuestSessionSchema = z.object({
   workspaceId: z.string().uuid().optional(),
 });
 
+// A test suite mints several guests per run; the production ceiling is tuned for
+// real clients and would fail the suite on infrastructure, not on a bug.
+const mintMax = env.TEST_MODE ? 100_000 : env.GUEST_SESSION_MINT_MAX;
+
 guestSessionsRouter.post(
   '/',
-  rateLimit(env.RATE_LIMIT_WINDOW_MS, env.GUEST_SESSION_MINT_MAX),
+  rateLimit(env.RATE_LIMIT_WINDOW_MS, mintMax),
   async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const input = createGuestSessionSchema.parse(req.body ?? {});

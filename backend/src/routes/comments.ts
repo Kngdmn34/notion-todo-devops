@@ -1,6 +1,6 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { requireAuth, requireSession } from '../middleware/auth';
+import { requireSession } from '../middleware/auth';
 import { HttpError } from '../middleware/errorHandler';
 import { query } from '../db/pool';
 import {
@@ -18,7 +18,7 @@ const createCommentSchema = z.object({
 
 /** GET /tasks/:taskId/comments — list comments for a task. */
 commentsRouter.get(
-  '/',
+  '/tasks/:taskId/comments',
   async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const taskId = req.params.taskId as string | undefined;
@@ -49,8 +49,7 @@ commentsRouter.get(
 
 /** POST /api/v1/tasks/:taskId/comments — create a comment. */
 commentsRouter.post(
-  '/:taskId/comments',
-  requireAuth,
+  '/tasks/:taskId/comments',
   async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { taskId } = z.object({ taskId: z.string().uuid() }).parse(req.params);
@@ -60,7 +59,7 @@ commentsRouter.post(
       if (!scope) {
         throw new HttpError(401, 'Unauthorized');
       }
-      await assertTaskAccess(taskId, scope);
+      await assertTaskAccess(taskId, scope, 'comment');
 
       const userId = scope.mode === 'user' ? scope.userId : null;
       const guestSessionId =

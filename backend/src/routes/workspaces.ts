@@ -4,7 +4,12 @@ import { z } from 'zod';
 import { requireSession } from '../middleware/auth';
 import { HttpError } from '../middleware/errorHandler';
 import { query } from '../db/pool';
-import { normalizeWorkspaceSlug, scopeFromAuthContext } from '../services/workspaceAccess';
+import {
+  assertWorkspaceAdmin,
+  listAccessibleWorkspaces,
+  normalizeWorkspaceSlug,
+  scopeFromAuthContext,
+} from '../services/workspaceAccess';
 
 export const workspacesRouter = Router();
 
@@ -41,22 +46,6 @@ function getScope(req: Request) {
   return scope;
 }
 
-/** Verify the current session owns the given workspace (must be owner, not just shared). */
-async function assertWorkspaceOwner(
-  workspaceId: string,
-  scope: ReturnType<typeof getScope>,
-): Promise<void> {
-  const ownerColumn = scope.mode === 'guest' ? 'guest_session_id' : 'owner_id';
-  const ownerValue = scope.mode === 'guest' ? scope.guestSessionId : scope.userId;
-  const result = await query<{ id: string }>(
-    `SELECT id FROM workspaces WHERE id = $1 AND ${ownerColumn} = $2`,
-    [workspaceId, ownerValue],
-  );
-  if (!result.rows[0]) {
-    throw new HttpError(403, 'Only the workspace owner can share it');
-  }
-}
-
 /** Resolve a user by email for sharing. */
 async function resolveUserByEmail(email: string): Promise<string | null> {
   const result = await query<{ id: string }>(
@@ -71,20 +60,28 @@ workspacesRouter.get(
   async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const scope = getScope(req);
-      const params: unknown[] = [];
-      const ownerValue = scope.mode === 'guest' ? scope.guestSessionId : scope.userId;
-      params.push(ownerValue);
-      const ownerClause =
-        scope.mode === 'guest' ? 'guest_session_id = $1' : 'owner_id = $1';
 
+      // Owned workspaces plus any shared with this account, each with its role.
+      const accessible = await listAccessibleWorkspaces(scope);
+      if (accessible.length === 0) {
+        res.status(200).json({ workspaces: [] });
+        return;
+      }
+
+      const roleById = new Map(accessible.map((w) => [w.id, w.role]));
       const result = await query(
         `SELECT id, name, slug, icon, owner_id, guest_session_id, is_personal, created_at, updated_at
          FROM workspaces
-         WHERE ${ownerClause}
+         WHERE id = ANY($1::uuid[])
          ORDER BY created_at ASC`,
-        params,
+        [accessible.map((w) => w.id)],
       );
-      res.status(200).json({ workspaces: result.rows });
+      res.status(200).json({
+        workspaces: result.rows.map((row) => ({
+          ...(row as Record<string, unknown>),
+          role: roleById.get((row as { id: string }).id) ?? 'view',
+        })),
+      });
     } catch (err) {
       next(err);
     }
@@ -155,7 +152,7 @@ workspacesRouter.get(
         req.params,
       );
 
-      await assertWorkspaceOwner(workspaceId, scope);
+      await assertWorkspaceAdmin(workspaceId, scope);
 
       const result = await query(
         `SELECT id, shared_with_user_id, shared_with_guest_session, permission,
@@ -183,7 +180,7 @@ workspacesRouter.post(
       );
       const input = shareWorkspaceSchema.parse(req.body);
 
-      await assertWorkspaceOwner(workspaceId, scope);
+      await assertWorkspaceAdmin(workspaceId, scope);
 
       const sharedWithUserId = await resolveUserByEmail(input.email);
       if (!sharedWithUserId) {
@@ -220,7 +217,7 @@ workspacesRouter.delete(
         .object({ workspaceId: z.string().uuid(), shareId: z.string().uuid() })
         .parse(req.params);
 
-      await assertWorkspaceOwner(workspaceId, scope);
+      await assertWorkspaceAdmin(workspaceId, scope);
 
       const result = await query(
         `DELETE FROM workspace_shares

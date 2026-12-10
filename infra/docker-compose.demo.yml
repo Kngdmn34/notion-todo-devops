@@ -1,0 +1,130 @@
+# Nofira — self-contained demo stack.
+#
+# Runs the whole product on one machine with no cloud account, no secrets
+# manager and no extra env file:
+#
+#   docker compose -f infra/docker-compose.demo.yml up -d --build
+#   open http://localhost:8080
+#
+# Services: Next.js frontend, Express API, PostgreSQL, Redis, Nginx.
+# The `migrate` service applies backend/db/migrations/*.sql once Postgres is
+# healthy, and exits. Re-run it any time with:
+#
+#   docker compose -f infra/docker-compose.demo.yml run --rm migrate
+#
+# This file is for local demonstration. The blue-green production topology
+# (two API replicas, weighted Nginx upstream, Secrets Manager) is described in
+# docker-compose.prod.yml and docker-compose.yml.
+
+name: nofira-demo
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: nofira
+      POSTGRES_PASSWORD: nofira-demo-password
+      POSTGRES_DB: nofira
+    volumes:
+      - demo-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nofira -d nofira"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - demo-redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  # Applies every SQL migration in order, then exits. Migrations are written
+  # idempotently, so running this again is safe.
+  migrate:
+    image: postgres:17-alpine
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: nofira
+      PGPASSWORD: nofira-demo-password
+      PGDATABASE: nofira
+    volumes:
+      - ../backend/db/migrations:/migrations:ro
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        for file in /migrations/*.sql; do
+          echo "applying $$file"
+          psql -q -v ON_ERROR_STOP=1 -f "$$file"
+        done
+        echo "database schema is up to date"
+    restart: "no"
+
+  backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "4000"
+      DATABASE_URL: postgresql://nofira:nofira-demo-password@postgres:5432/nofira
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: nofira-demo-jwt-secret-not-for-production
+      CORS_ORIGIN: http://localhost:8080,http://127.0.0.1:8080
+      RATE_LIMIT_WINDOW_MS: "60000"
+      RATE_LIMIT_MAX_REQUESTS: "240"
+      GUEST_SESSION_MINT_MAX: "50"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: /api/v1
+        NEXT_PUBLIC_APP_NAME: Nofira
+        BACKEND_ORIGIN: http://backend:4000
+    environment:
+      BACKEND_ORIGIN: http://backend:4000
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "${NOFIRA_DEMO_PORT:-8080}:80"
+    volumes:
+      - ./nginx/nginx.demo.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      frontend:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  demo-pgdata:
+  demo-redisdata:

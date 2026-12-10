@@ -12,8 +12,25 @@ function clientKey(req: Request): string {
   return `ip:${ip}`;
 }
 
+/**
+ * Key segment for the limiter. Writes get their own bucket so that a save can
+ * never be rejected because the same client was busy reading. Without this one
+ * shared 120/min budget, the editor autosave and the list polling compete and
+ * the losing request is the one that carries the user's text.
+ */
+function bucketFor(req: Request): string {
+  return req.method === 'GET' || req.method === 'HEAD' ? 'read' : 'write';
+}
+
 function localIncrement(key: string, windowMs: number): number {
   const now = Date.now();
+  // Drop stale entries occasionally; the map is otherwise unbounded and would
+  // grow once per distinct client key for the life of the process.
+  if (localHits.size > 10_000) {
+    for (const [k, v] of localHits) {
+      if (v.expiresAt <= now) localHits.delete(k);
+    }
+  }
   const entry = localHits.get(key);
   if (!entry || entry.expiresAt <= now) {
     localHits.set(key, { count: 1, expiresAt: now + windowMs });
@@ -25,7 +42,7 @@ function localIncrement(key: string, windowMs: number): number {
 
 export function rateLimit(windowMs = env.RATE_LIMIT_WINDOW_MS, max = env.RATE_LIMIT_MAX_REQUESTS) {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    const key = clientKey(req);
+    const key = `${bucketFor(req)}:${clientKey(req)}`;
     const windowSeconds = Math.ceil(windowMs / 1000);
     const redisKey = `ratelimit:${key}`;
 

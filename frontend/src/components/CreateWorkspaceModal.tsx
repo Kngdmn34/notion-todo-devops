@@ -25,28 +25,6 @@ const ICON_CHOICES = [
   "🗂️",
 ] as const;
 
-const overlayVariants = {
-  hidden: { opacity: 0 },
-  visible: { opacity: 1 },
-  exit: { opacity: 0 },
-} as const;
-
-const contentVariants = {
-  hidden: { opacity: 0, y: 20, scale: 0.95 },
-  visible: {
-    opacity: 1,
-    y: 0,
-    scale: 1,
-    transition: { type: "spring", stiffness: 400, damping: 26 },
-  },
-  exit: { opacity: 0, y: 20, scale: 0.95 },
-} as const;
-
-const buttonVariants = {
-  hover: { scale: 1.05 },
-  tap: { scale: 0.95 },
-} as const;
-
 export function CreateWorkspaceModal({
   open,
   onClose,
@@ -73,71 +51,64 @@ export function CreateWorkspaceModal({
       setIcon(ICON_CHOICES[0]);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create workspace.");
+      setError(
+        err instanceof Error ? err.message : "Could not create workspace."
+      );
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <motion.div
-      initial="hidden"
-      animate="visible"
-      exit="exit"
-      variants={overlayVariants}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-4 backdrop-blur-[1px]"
-    >
+    <div className="modal-backdrop" onClick={onClose}>
       <motion.div
-        initial="hidden"
-        animate="visible"
-        exit="exit"
-        variants={contentVariants}
-        className="w-full max-w-md rounded-xl border border-[#e9e9e7] bg-white p-5 shadow-lg"
+        initial={{ opacity: 0, y: 14, scale: 0.97 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ type: "spring", stiffness: 400, damping: 32 }}
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label="New project"
+        className="sheet"
       >
-        <div className="flex items-start justify-between">
+        <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 className="text-base font-semibold text-[#37352f]">
-              New Workspace
-            </h2>
-            <p className="mt-0.5 text-xs text-[#787774]">
-              Pick an icon and a name. The slug is derived from the name.
-            </p>
+            <h2 className="sheet-title">New project</h2>
+            <p className="sheet-subtitle">Pick an icon and a name.</p>
           </div>
-          <motion.button
-            whileHover={buttonVariants.hover}
-            whileTap={buttonVariants.tap}
+          <button
             type="button"
             onClick={onClose}
-            className="rounded p-1 text-[#787774] hover:bg-[#efefed] transition-colors"
+            className="icon-btn"
+            aria-label="Close"
           >
             <X className="h-4 w-4" />
-          </motion.button>
+          </button>
         </div>
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
           <div>
-            <label className="block text-xs font-medium text-[#5f5e5b]">
+            <label className="mb-1.5 block text-[11px] font-medium text-[var(--ink-2)]">
               Icon
             </label>
-            <div className="mt-1.5 grid grid-cols-6 gap-1.5">
+            <div className="grid grid-cols-6 gap-1.5">
               {ICON_CHOICES.map((choice) => {
                 const active = choice === icon;
                 return (
-                  <motion.button
+                  <button
                     key={choice}
-                    whileHover={buttonVariants.hover}
-                    whileTap={buttonVariants.tap}
                     type="button"
                     onClick={() => setIcon(choice)}
                     aria-label={`Icon ${choice}`}
-                    className={`flex h-9 items-center justify-center rounded-md border text-lg transition-colors ${
+                    aria-pressed={active}
+                    className={`flex h-10 items-center justify-center rounded-[9px] text-lg transition-all ${
                       active
-                        ? "border-[#2383e2] bg-[#2383e2]/10"
-                        : "border-[#e9e9e7] bg-white hover:bg-[#fbfbfa]"
+                        ? "border border-[var(--accent)] bg-[var(--accent-glow)] shadow-[0_0_0_3px_var(--accent-glow)]"
+                        : "border border-[var(--hairline)] bg-[var(--field)] hover:bg-[var(--hover)]"
                     }`}
                   >
                     {choice}
-                  </motion.button>
+                  </button>
                 );
               })}
             </div>
@@ -146,7 +117,7 @@ export function CreateWorkspaceModal({
           <div>
             <label
               htmlFor="workspace-name"
-              className="block text-xs font-medium text-[#5f5e5b]"
+              className="mb-1 block text-[11px] font-medium text-[var(--ink-2)]"
             >
               Name
             </label>
@@ -159,40 +130,36 @@ export function CreateWorkspaceModal({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="My roadmap"
-              className="mt-1 w-full rounded-md border border-[#e9e9e7] px-3 py-1.5 text-sm text-[#37352f] focus:border-[#2383e2] focus:outline-none"
+              className="input"
             />
           </div>
 
           {error ? (
-            <p className="rounded-md bg-[#ffe2dd]/70 px-3 py-2 text-xs text-[#b42318]">
+            <p className="rounded-[9px] bg-[rgba(217,58,47,0.1)] px-3 py-2 text-[11.5px] leading-relaxed text-[var(--danger)]">
               {error}
             </p>
           ) : null}
 
-          <div className="flex justify-end gap-2">
-            <motion.button
-              whileHover={buttonVariants.hover}
-              whileTap={buttonVariants.tap}
+          <div className="flex justify-end gap-2 pt-1">
+            <button
               type="button"
               onClick={onClose}
               disabled={submitting}
-              className="rounded-md px-3 py-1.5 text-xs text-[#787774] hover:bg-[#efefed] disabled:opacity-60 transition-colors"
+              className="btn btn-ghost"
             >
               Cancel
-            </motion.button>
-            <motion.button
-              whileHover={buttonVariants.hover}
-              whileTap={buttonVariants.tap}
+            </button>
+            <button
               type="submit"
               disabled={!canSubmit}
-              className="flex items-center gap-1.5 rounded-md bg-[#37352f] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#2f2d28] disabled:opacity-60 transition-colors"
+              className="btn btn-primary"
             >
               <Plus className="h-3.5 w-3.5" />
-              {submitting ? "Creating..." : "Create"}
-            </motion.button>
+              {submitting ? "Creating…" : "Create"}
+            </button>
           </div>
         </form>
       </motion.div>
-    </motion.div>
+    </div>
   );
 }

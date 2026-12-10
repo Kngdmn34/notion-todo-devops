@@ -5,6 +5,17 @@ import { checkDbHealth } from '../db/pool';
 
 export const healthRouter = Router();
 
+/**
+ * Liveness: the process is up and serving HTTP.
+ *
+ * Cheap on purpose — this is what container health checks and the frontend
+ * status probe call, so it must not wait on Postgres, Redis or object storage.
+ */
+healthRouter.get('/live', (_req: Request, res: Response) => {
+  res.status(200).json({ status: 'ok' });
+});
+
+/** Readiness: the process plus the dependencies it needs to serve data. */
 healthRouter.get('/', async (_req: Request, res: Response) => {
   const [postgres, floci] = await Promise.all([checkDbHealth(), checkFlociHealth()]);
 

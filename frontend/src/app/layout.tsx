@@ -15,9 +15,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Notion Todo — Minimal Workspace",
+  title: "Nofira — Minimal Task Workspace",
   description:
-    "Notion-inspired collaborative To-Do application with guest access, inline block editing, and board/list views.",
+    "A calm, local-first task workspace for individuals — capture in plain words, see what is due today, and focus on one thing at a time.",
 };
 
 export default function RootLayout({
@@ -27,7 +27,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable}`}>
-      <body className="font-sans antialiased bg-white text-[#37352f]">
+      <body className="antialiased">
         {children}
       </body>
     </html>

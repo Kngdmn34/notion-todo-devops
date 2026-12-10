@@ -14,6 +14,18 @@ interface TaskDetailPanelProps {
 const PRIORITY_OPTIONS: TaskPriority[] = ["low", "medium", "high", "urgent"];
 const STATUS_OPTIONS: TaskStatus[] = ["todo", "in_progress", "done"];
 
+const STATUS_LABELS: Record<TaskStatus, string> = {
+  todo: "To Do",
+  in_progress: "In Progress",
+  done: "Done",
+};
+
+const SYNC_BADGE: Record<string, string> = {
+  synced: "sync-badge--synced",
+  pending: "sync-badge--pending",
+  local: "sync-badge--local",
+};
+
 function formatDate(iso: string | undefined): string {
   if (!iso) return "";
   return new Date(iso).toLocaleString(undefined, {
@@ -22,7 +34,11 @@ function formatDate(iso: string | undefined): string {
   });
 }
 
-export function TaskDetailPanel({ task, onClose, onUpdateTask }: TaskDetailPanelProps) {
+export function TaskDetailPanel({
+  task,
+  onClose,
+  onUpdateTask,
+}: TaskDetailPanelProps) {
   const [notesDraft, setNotesDraft] = useState("");
 
   // Reset the notes editor when a different task is opened.
@@ -42,62 +58,66 @@ export function TaskDetailPanel({ task, onClose, onUpdateTask }: TaskDetailPanel
 
   return (
     <motion.aside
-      initial={{ x: 40, opacity: 0 }}
+      initial={{ x: 24, opacity: 0 }}
       animate={{ x: 0, opacity: 1 }}
-      exit={{ x: 40, opacity: 0 }}
-      transition={{ type: "tween", duration: 0.18 }}
-      className="flex h-full w-[320px] shrink-0 flex-col overflow-y-auto border-l border-[#e9e9e7] bg-white"
+      exit={{ x: 24, opacity: 0 }}
+      transition={{ type: "spring", stiffness: 420, damping: 36 }}
+      className="detail-panel fixed inset-x-0 bottom-0 z-40 max-h-[82dvh] rounded-t-[18px] md:static md:inset-auto md:z-auto md:max-h-none md:rounded-none"
       aria-label="Task details"
     >
-      <div className="flex items-center justify-between px-4 pt-4">
-        <h2 className="text-xs font-semibold uppercase tracking-wide text-[#9b9a97]">
+      <div className="flex items-center justify-between px-4 pb-1 pt-4">
+        <span className="flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--ink-3)]">
+          <span className="status-dot" data-status={task.status} />
           Task details
-        </h2>
+        </span>
         <button
           type="button"
           onClick={onClose}
           aria-label="Close task details"
-          className="rounded p-1 text-[#9b9a97] hover:bg-[#efefed] hover:text-[#37352f]"
+          className="icon-btn"
         >
           <X className="h-4 w-4" />
         </button>
       </div>
 
-      <div className="space-y-4 px-4 pb-6 pt-2">
-        {/* Title */}
+      <div className="space-y-4 px-4 pb-5 pt-2">
         <input
           type="text"
           value={task.title}
           onChange={(e) => onUpdateTask(task.id, { title: e.target.value })}
-          className="w-full rounded bg-transparent px-1 py-0.5 text-[15px] font-semibold text-[#37352f] hover:bg-[#fbfbfa] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#2383e2]"
+          className="w-full rounded-[8px] bg-transparent px-1 py-1 text-[17px] font-semibold leading-snug tracking-[-0.02em] text-[var(--ink)] outline-none transition-colors hover:bg-[var(--field)] focus:bg-[var(--field-strong)] focus:ring-1 focus:ring-[var(--accent)]"
         />
 
-        {/* Status + priority selectors */}
-        <div className="space-y-2">
-          <label className="flex items-center justify-between text-sm text-[#787774]">
-            Status
+        <div className="space-y-2.5 rounded-[12px] border border-[var(--hairline)] bg-[var(--field)] p-3">
+          <label className="flex items-center justify-between gap-3">
+            <span className="text-[11.5px] text-[var(--ink-2)]">Status</span>
             <select
               value={task.status}
               onChange={(e) =>
-                onUpdateTask(task.id, { status: e.target.value as TaskStatus })
+                onUpdateTask(task.id, {
+                  status: e.target.value as TaskStatus,
+                })
               }
-              className="rounded border border-[#e9e9e7] bg-white px-2 py-1 text-sm text-[#37352f] focus:outline-none focus:ring-1 focus:ring-[#2383e2]"
+              className="select !w-[142px] !py-1 !text-[11.5px]"
             >
               {STATUS_OPTIONS.map((s) => (
                 <option key={s} value={s}>
-                  {s === "todo" ? "To Do" : s === "in_progress" ? "In Progress" : "Done"}
+                  {STATUS_LABELS[s]}
                 </option>
               ))}
             </select>
           </label>
-          <label className="flex items-center justify-between text-sm text-[#787774]">
-            Priority
+
+          <label className="flex items-center justify-between gap-3">
+            <span className="text-[11.5px] text-[var(--ink-2)]">Priority</span>
             <select
               value={task.priority}
               onChange={(e) =>
-                onUpdateTask(task.id, { priority: e.target.value as TaskPriority })
+                onUpdateTask(task.id, {
+                  priority: e.target.value as TaskPriority,
+                })
               }
-              className="rounded border border-[#e9e9e7] bg-white px-2 py-1 text-sm text-[#37352f] focus:outline-none focus:ring-1 focus:ring-[#2383e2]"
+              className="select !w-[142px] !py-1 !text-[11.5px] capitalize"
             >
               {PRIORITY_OPTIONS.map((p) => (
                 <option key={p} value={p}>
@@ -106,15 +126,29 @@ export function TaskDetailPanel({ task, onClose, onUpdateTask }: TaskDetailPanel
               ))}
             </select>
           </label>
+
+          <label className="flex items-center justify-between gap-3">
+            <span className="text-[11.5px] text-[var(--ink-2)]">Someday</span>
+            <input
+              type="checkbox"
+              checked={Boolean(task.isSomeday)}
+              onChange={(e) =>
+                onUpdateTask(task.id, {
+                  isSomeday: e.target.checked || undefined,
+                  dueDate: e.target.checked ? undefined : task.dueDate,
+                })
+              }
+              className="h-4 w-4 accent-[var(--accent)]"
+            />
+          </label>
         </div>
 
-        {/* Notes */}
         <div>
-          <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#9b9a97]">
+          <h3 className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--ink-3)]">
             Notes
           </h3>
           <textarea
-            value={task.notes ?? notesDraft}
+            value={notesDraft}
             onChange={(e) => setNotesDraft(e.target.value)}
             onBlur={() => {
               if ((task.notes ?? "") !== notesDraft) {
@@ -123,41 +157,76 @@ export function TaskDetailPanel({ task, onClose, onUpdateTask }: TaskDetailPanel
             }}
             placeholder="Add notes…"
             rows={6}
-            className="w-full resize-y rounded border border-[#e9e9e7] bg-[#fbfbfa] px-2 py-1.5 text-sm text-[#37352f] placeholder:text-[#9b9a97] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#2383e2]"
+            className="textarea !text-[12.5px]"
           />
         </div>
 
-        {/* Due date */}
         <div>
-          <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#9b9a97]">
+          <h3 className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--ink-3)]">
             Due date
           </h3>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <input
               type="date"
               value={task.dueDate ? task.dueDate.slice(0, 10) : ""}
               onChange={(e) =>
-                onUpdateTask(task.id, { dueDate: e.target.value || undefined })
+                onUpdateTask(task.id, {
+                  dueDate: e.target.value || undefined,
+                })
               }
-              className="flex-1 rounded border border-[#e9e9e7] bg-white px-2 py-1 text-sm text-[#37352f] focus:outline-none focus:ring-1 focus:ring-[#2383e2]"
+              className="input !text-[12.5px]"
             />
-            {task.dueDate && (
+            {task.dueDate ? (
               <button
                 type="button"
                 onClick={() => onUpdateTask(task.id, { dueDate: undefined })}
-                className="rounded p-1 text-[#9b9a97] hover:bg-[#efefed] hover:text-[#37352f]"
+                className="icon-btn"
                 aria-label="Clear due date"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
-            )}
+            ) : null}
           </div>
         </div>
 
-        {/* Timestamps */}
-        <div className="space-y-1 border-t border-[#e9e9e7] pt-3 text-xs text-[#9b9a97]">
-          <p>Created {formatDate(task.createdAt)}</p>
-          <p>Updated {formatDate(task.updatedAt)}</p>
+        <div>
+          <h3 className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--ink-3)]">
+            Estimate
+          </h3>
+          <div className="flex items-center gap-1.5">
+            <input
+              type="number"
+              min={0}
+              max={1440}
+              step={15}
+              inputMode="numeric"
+              placeholder="45"
+              aria-label="Estimated minutes"
+              value={task.estMinutes ?? ""}
+              onChange={(e) => {
+                const raw = e.target.value;
+                onUpdateTask(task.id, {
+                  estMinutes: raw === "" ? undefined : Math.max(0, Number(raw)),
+                });
+              }}
+              className="input w-20 !text-[12.5px] tabular-nums"
+            />
+            <span className="text-[11px] text-[var(--ink-3)]">
+              min {task.estMinutes ? "" : "· defaults to 45"}
+            </span>
+          </div>
+        </div>
+        <div className="flex items-center justify-between gap-2 border-t border-[var(--hairline)] pt-3 text-[10.5px] text-[var(--ink-3)]">
+          <span>Updated {formatDate(task.updatedAt)}</span>
+          {task.syncState ? (
+            <span
+              className={`sync-badge ${
+                SYNC_BADGE[task.syncState] ?? "sync-badge--local"
+              }`}
+            >
+              {task.syncState}
+            </span>
+          ) : null}
         </div>
       </div>
     </motion.aside>

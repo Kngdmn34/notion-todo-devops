@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { motion } from "framer-motion";
-import { Plus } from "lucide-react";
-import type { TaskItem, TaskStatus } from "@/types/todo";
+import { Calendar, Plus } from "lucide-react";
+import type { TaskItem, TaskPriority, TaskStatus } from "@/types/todo";
 
 interface TaskBoardViewProps {
   tasks: TaskItem[];
@@ -11,36 +11,27 @@ interface TaskBoardViewProps {
   onUpdateTask: (id: string, patch: Partial<TaskItem>) => void;
 }
 
-const COLUMNS: { status: TaskStatus; title: string; dotColor: string }[] = [
-  { status: "todo", title: "To Do", dotColor: "bg-[#9b9a97]" },
-  { status: "in_progress", title: "In Progress", dotColor: "bg-[#2383e2]" },
-  { status: "done", title: "Done", dotColor: "bg-[#0f7b6c]" },
+const COLUMNS: { status: TaskStatus; title: string }[] = [
+  { status: "todo", title: "To Do" },
+  { status: "in_progress", title: "In Progress" },
+  { status: "done", title: "Done" },
 ];
 
+const PRIORITY_CLASS: Record<TaskPriority, string> = {
+  urgent: "chip--urgent",
+  high: "chip--high",
+  medium: "chip--medium",
+  low: "chip--low",
+};
+
 const itemVariants = {
-  hidden: { opacity: 0, y: 8 },
+  hidden: { opacity: 0, y: 6 },
   visible: {
     opacity: 1,
     y: 0,
-    transition: { type: "spring", stiffness: 400, damping: 24 },
+    transition: { type: "spring", stiffness: 400, damping: 28 },
   },
-  exit: { opacity: 0, y: -8, transition: { duration: 0.2 } },
-} as const;
-
-const buttonVariants = {
-  hover: { scale: 1.05 },
-  tap: { scale: 0.95 },
-} as const;
-
-const cardVariants = {
-  hidden: { opacity: 0, scale: 0.95 },
-  visible: {
-    opacity: 1,
-    scale: 1,
-    transition: { type: "spring", stiffness: 500, damping: 26 },
-  },
-  hover: { scale: 1.02 },
-  tap: { scale: 0.98 },
+  exit: { opacity: 0, y: -6, transition: { duration: 0.18 } },
 } as const;
 
 export function TaskBoardView({
@@ -62,13 +53,12 @@ export function TaskBoardView({
   };
 
   return (
-    <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+    <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
       {COLUMNS.map((col) => {
         const columnTasks = tasks.filter((t) => t.status === col.status);
         return (
           <motion.div
             key={col.status}
-            whileHover={{ scale: 1.005 }}
             onDragOver={(e) => e.preventDefault()}
             onDrop={() => {
               if (draggedId) {
@@ -76,71 +66,71 @@ export function TaskBoardView({
                 setDraggedId(null);
               }
             }}
-            className="flex min-h-[280px] flex-col rounded-lg border border-[#e9e9e7] bg-[#fbfbfa] p-3"
+            className="board-col"
           >
-            <div className="mb-3 flex items-center justify-between">
+            <div className="mb-2.5 flex items-center justify-between px-1">
               <div className="flex items-center gap-2">
-                <span className={`h-2 w-2 rounded-full ${col.dotColor}`} />
-                <h3 className="text-xs font-semibold text-[#37352f]">
+                <span className="status-dot" data-status={col.status} />
+                <h3 className="text-[12px] font-semibold text-[var(--ink)]">
                   {col.title}
                 </h3>
-                <span className="text-xs text-[#9b9a97]">
+                <span className="rounded-full bg-[var(--field)] px-1.5 text-[10px] font-medium tabular-nums text-[var(--ink-3)]">
                   {columnTasks.length}
                 </span>
               </div>
               {col.status === "todo" ? (
-                <motion.button
-                  whileHover={buttonVariants.hover}
-                  whileTap={buttonVariants.tap}
+                <button
                   type="button"
                   onClick={() => setAddingInBoard((v) => !v)}
-                  className="rounded p-1 text-[#787774] hover:bg-[#efefed] hover:text-[#37352f] transition-colors"
+                  className="icon-btn !h-7 !w-7"
                   title="New card"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                </motion.button>
+                </button>
               ) : null}
             </div>
 
             {col.status === "todo" && addingInBoard ? (
               <motion.form
-                initial={{ opacity: 0, y: -10 }}
+                initial={{ opacity: 0, y: -6 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
+                exit={{ opacity: 0, y: -6 }}
                 onSubmit={handleQuickAdd}
-                className="mb-2.5 space-y-1.5"
+                className="mb-2 space-y-2 rounded-[11px] border border-[var(--hairline)] bg-[var(--card)] p-2 shadow-[var(--card-shadow)]"
               >
                 <input
                   autoFocus
                   type="text"
                   value={quickTitle}
                   onChange={(e) => setQuickTitle(e.target.value)}
-                  placeholder="Card title..."
-                  className="w-full rounded-md border border-[#2383e2] bg-white px-2.5 py-1.5 text-sm text-[#37352f] focus:outline-none"
+                  placeholder="Card title…"
+                  className="w-full bg-transparent px-1 py-0.5 text-[12.5px] text-[var(--ink)] outline-none placeholder:text-[var(--ink-3)]"
                 />
-                <div className="flex justify-end gap-1.5">
-                  <motion.button
-                    whileHover={buttonVariants.hover}
-                    whileTap={buttonVariants.tap}
+                <div className="flex justify-end gap-1">
+                  <button
                     type="button"
                     onClick={() => setAddingInBoard(false)}
-                    className="rounded px-2 py-1 text-xs text-[#787774] hover:bg-[#efefed] transition-colors"
+                    className="btn btn-ghost !h-7 !px-2 !text-[11px]"
                   >
                     Cancel
-                  </motion.button>
-                  <motion.button
-                    whileHover={buttonVariants.hover}
-                    whileTap={buttonVariants.tap}
+                  </button>
+                  <button
                     type="submit"
-                    className="rounded bg-[#37352f] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#2f2d28] transition-colors"
+                    className="btn btn-primary !h-7 !px-2.5 !text-[11px]"
                   >
                     Add
-                  </motion.button>
+                  </button>
                 </div>
               </motion.form>
             ) : null}
 
-            <div className="space-y-2">
+            <div className="flex-1 space-y-2">
+              {columnTasks.length === 0 ? (
+                <p className="px-1 py-6 text-center text-[11.5px] text-[var(--ink-3)]">
+                  No tasks
+                </p>
+              ) : null}
+
               {columnTasks.map((task) => (
                 <motion.div
                   key={task.id}
@@ -148,33 +138,37 @@ export function TaskBoardView({
                   animate="visible"
                   exit="exit"
                   variants={itemVariants}
-                  whileHover={cardVariants.hover}
-                  whileTap={cardVariants.tap}
                   draggable
                   onDragStart={() => setDraggedId(task.id)}
-                  className="cursor-grab rounded-md border border-[#e9e9e7] bg-white p-3 shadow-2xs active:cursor-grabbing"
+                  className="board-card cursor-grab p-2.5 active:cursor-grabbing"
                 >
                   <p
-                    className={`text-sm font-medium ${
+                    className={`text-[12.5px] font-medium leading-snug ${
                       task.status === "done"
-                        ? "text-[#9b9a97] line-through"
-                        : "text-[#37352f]"
+                        ? "text-[var(--ink-3)] line-through"
+                        : "text-[var(--ink)]"
                     }`}
                   >
                     {task.title}
                   </p>
                   {task.notes ? (
-                    <p className="mt-1 line-clamp-2 text-xs text-[#787774]">
+                    <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[var(--ink-3)]">
                       {task.notes}
                     </p>
                   ) : null}
-                  <div className="mt-2.5 flex items-center justify-between">
-                    <span className="rounded bg-[#efefed] px-1.5 py-0.5 text-[10px] font-medium capitalize text-[#5f5e5b]">
+                  <div className="mt-2 flex items-center justify-between gap-2">
+                    <span
+                      className={`chip ${PRIORITY_CLASS[task.priority]}`}
+                    >
                       {task.priority}
                     </span>
                     {task.dueDate ? (
-                      <span className="text-[11px] text-[#9b9a97]">
-                        {task.dueDate}
+                      <span className="inline-flex items-center gap-1 text-[10.5px] text-[var(--ink-3)]">
+                        <Calendar className="h-3 w-3" />
+                        {new Date(task.dueDate).toLocaleDateString(undefined, {
+                          month: "short",
+                          day: "numeric",
+                        })}
                       </span>
                     ) : null}
                   </div>

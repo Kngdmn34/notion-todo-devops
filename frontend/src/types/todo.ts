@@ -1,8 +1,17 @@
 export type TaskStatus = "todo" | "in_progress" | "done";
 export type TaskPriority = "low" | "medium" | "high" | "urgent";
 export type ViewMode = "list" | "board" | "table";
-export type SmartFilter = "all" | "active" | "urgent" | "completed" | "archived";
-export type AccessRole = "owner" | "editor" | "viewer" | "guest";
+export type SmartFilter =
+  | "today"
+  | "inbox"
+  | "upcoming"
+  | "someday"
+  | "all"
+  | "urgent"
+  | "completed"
+  | "archived";
+/** Mirrors the backend Role ladder; "guest" marks an anonymous own workspace. */
+export type AccessRole = "owner" | "admin" | "edit" | "comment" | "view" | "guest";
 
 export type SyncStatus = "synced" | "pending" | "local" | "conflict";
 
@@ -21,9 +30,20 @@ export interface TaskItem {
   syncState?: "synced" | "pending" | "local";
   syncStatus?: SyncStatus;
   isArchived?: boolean;
+  isSomeday?: boolean;
   parentTaskId?: string;
   /** Nesting level computed by the workspace view; used for indentation. */
   depth?: number;
+
+  /** Local-first fields — set by the user, synced when backend is reachable. */
+  /** When the user plans to work on this task (may differ from dueDate). */
+  scheduledFor?: string;
+  /** Estimated minutes of effort, used by Plan My Day AI and workload warnings. */
+  estMinutes?: number;
+  /** Preferred energy level for scheduling: low / medium / high. */
+  energyLevel?: "low" | "medium" | "high";
+  /** ID of the focus session this task belongs to, if any. */
+  focusSessionId?: string;
 }
 
 export interface WorkspacePage {

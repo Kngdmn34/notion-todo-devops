@@ -1,0 +1,45 @@
+﻿# Nofira - run the full stack locally
+
+Everything runs in Docker: Next.js frontend, Express API, PostgreSQL, Redis,
+and an Nginx load balancer in front. No cloud account, secrets, or env file.
+
+## Steps
+
+1. Install Docker Desktop and start it.
+
+2. Clone the project:
+
+     git clone https://github.com/Kngdmn34/notion-todo-devops.git
+     cd notion-todo-devops
+
+3. Start the demo stack:
+
+     docker compose -f infra/docker-compose.demo.yml up -d --build
+
+   The first build takes a few minutes. Database migrations run automatically
+   once Postgres is healthy.
+
+4. Open http://localhost:8080
+
+## Stop
+
+     docker compose -f infra/docker-compose.demo.yml down
+
+Add -v to also delete the demo database volume.
+
+## Notes
+
+- Change the port with NOFIRA_DEMO_PORT if 8080 is taken:
+    $env:NOFIRA_DEMO_PORT="8090"; docker compose -f infra/docker-compose.demo.yml up -d
+- Re-run migrations any time:
+    docker compose -f infra/docker-compose.demo.yml run --rm migrate
+- The demo uses PostgreSQL 17 and a single API replica. The production
+  topology (two API replicas, blue-green traffic shifting, AWS Secrets
+  Manager) lives in infra/docker-compose.prod.yml.
+- Note image attachments need S3-compatible object storage and are disabled
+  in the demo. Everything else works.
+- Prefer a browser-only demo? Run just the frontend:
+    cd frontend
+    npm install
+    npm run dev
+  Then open http://localhost:3000.

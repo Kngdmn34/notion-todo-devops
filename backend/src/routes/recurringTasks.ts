@@ -1,6 +1,6 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { requireAuth, requireSession } from '../middleware/auth';
+import { requireSession } from '../middleware/auth';
 import { HttpError } from '../middleware/errorHandler';
 import { query } from '../db/pool';
 import { scopeFromAuthContext } from '../services/workspaceAccess';
@@ -22,7 +22,6 @@ const upsertRecurrenceSchema = z.object({
 /** POST /api/v1/tasks/:id/recurrence — set recurring schedule on a task. */
 recurringTasksRouter.post(
   '/:taskId/recurrence',
-  requireAuth,
   async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { taskId } = z.object({ taskId: z.string().uuid() }).parse(req.params);
@@ -32,7 +31,7 @@ recurringTasksRouter.post(
       if (!scope) {
         throw new HttpError(401, 'Unauthorized');
       }
-      await assertTaskAccess(taskId, scope);
+      await assertTaskAccess(taskId, scope, 'edit');
 
       const now = new Date();
       let nextDue = new Date(now);
@@ -59,7 +58,6 @@ recurringTasksRouter.post(
 /** DELETE /api/v1/tasks/:id/recurrence — remove recurring schedule. */
 recurringTasksRouter.delete(
   '/:taskId/recurrence',
-  requireAuth,
   async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { taskId } = z.object({ taskId: z.string().uuid() }).parse(req.params);
@@ -68,7 +66,7 @@ recurringTasksRouter.delete(
       if (!scope) {
         throw new HttpError(401, 'Unauthorized');
       }
-      await assertTaskAccess(taskId, scope);
+      await assertTaskAccess(taskId, scope, 'edit');
 
       await query('DELETE FROM task_recurrence WHERE task_id = $1', [taskId]);
       res.status(204).send();

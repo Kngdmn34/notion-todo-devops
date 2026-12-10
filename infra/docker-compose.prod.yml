@@ -106,7 +106,7 @@ services:
     environment:
       NODE_ENV: production
       NEXT_PUBLIC_API_URL: http://nginx:80/api/v1
-      NEXT_PUBLIC_APP_NAME: Notion Todo
+      NEXT_PUBLIC_APP_NAME: Nofira
       NEXT_TELEMETRY_DISABLED: 1
       PORT: "3000"
       HOSTNAME: "0.0.0.0"

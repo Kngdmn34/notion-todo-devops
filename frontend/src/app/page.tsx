@@ -1,5 +1,5 @@
-import { NotionTodoWorkspace } from "@/components/NotionTodoWorkspace";
+import { NofiraWorkspace } from "@/components/NofiraWorkspace";
 
-export default function HomePage() {
-  return <NotionTodoWorkspace />;
+export default function AppPage() {
+  return <NofiraWorkspace />;
 }

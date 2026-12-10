@@ -1,5 +1,6 @@
 import { ENV } from "@/lib/env";
 import type { BackendHealth, SessionState, TaskItem } from "@/types/todo";
+import type { Note, NoteBlock } from "@/lib/notes";
 
 const REQUEST_TIMEOUT_MS = 2500;
 
@@ -26,7 +27,7 @@ async function fetchWithTimeout(
 export async function checkBackendHealth(): Promise<BackendHealth> {
   const checkedAt = new Date().toISOString();
   try {
-    const res = await fetchWithTimeout(ENV.apiHealthUrl, { method: "GET" });
+    const res = await fetchWithTimeout(ENV.apiStatusUrl, { method: "GET" });
     if (!res.ok) {
       return {
         reachable: false,
@@ -34,9 +35,15 @@ export async function checkBackendHealth(): Promise<BackendHealth> {
         checkedAt,
       };
     }
+    const data = (await res.json()) as {
+      reachable?: boolean;
+      statusText?: string;
+    };
+    const reachable = data.reachable === true;
     return {
-      reachable: true,
-      statusText: "API Connected",
+      reachable,
+      statusText:
+        data.statusText || (reachable ? "API Connected" : "Local Preview"),
       checkedAt,
     };
   } catch {
@@ -168,6 +175,9 @@ interface ApiTaskPayload {
   updatedAt?: string;
   isArchived?: boolean;
   parentTaskId?: string | null;
+  estMinutes?: number | null;
+  scheduledFor?: string | null;
+  energyLevel?: string | null;
 }
 
 function normalizeRemoteTask(
@@ -203,10 +213,24 @@ function normalizeRemoteTask(
     syncState: "synced",
     isArchived: raw.isArchived === true || raw.status === "archived",
     parentTaskId: raw.parentTaskId ?? undefined,
+    // Without these the Capacity view would guess every task at 45m even
+    // though the backend stores real estimates.
+    estMinutes:
+      typeof raw.estMinutes === "number" && raw.estMinutes > 0
+        ? raw.estMinutes
+        : undefined,
+    scheduledFor:
+      typeof raw.scheduledFor === "string" ? raw.scheduledFor : undefined,
+    energyLevel:
+      raw.energyLevel === "low" ||
+      raw.energyLevel === "medium" ||
+      raw.energyLevel === "high"
+        ? raw.energyLevel
+        : undefined,
   };
 }
 
-interface SessionAuth {
+export interface SessionAuth {
   token?: string;
   mode: string;
 }
@@ -244,11 +268,33 @@ export async function fetchTasks(
   }
 }
 
+/** Mirrors the backend Role ladder (workspaceAccess.ts). */
+export type WorkspaceRole = "owner" | "admin" | "edit" | "comment" | "view";
+
+export const ROLE_RANK: Record<WorkspaceRole, number> = {
+  view: 1,
+  comment: 2,
+  edit: 3,
+  admin: 4,
+  owner: 5,
+};
+
+/** True when this role may perform `needed` on the workspace. */
+export function can(
+  role: WorkspaceRole | null | undefined,
+  needed: WorkspaceRole
+): boolean {
+  if (!role) return false;
+  return (ROLE_RANK[role] ?? 0) >= (ROLE_RANK[needed] ?? 99);
+}
+
 export interface RemoteWorkspace {
   id: string;
   name: string;
   slug: string;
   icon?: string;
+  /** Omitted by older backends; treat undefined as full access for owners. */
+  role?: WorkspaceRole;
 }
 
 /**
@@ -273,6 +319,174 @@ export async function fetchWorkspaces(
   }
 }
 
+export interface RemoteTeam {
+  id: string;
+  name: string;
+  slug: string;
+  role: "owner" | "member";
+}
+
+export interface RemoteOrganization {
+  id: string;
+  name: string;
+  slug: string;
+  icon?: string | null;
+  teams: RemoteTeam[];
+}
+
+export interface RemoteTeamMember {
+  id: string;
+  user_id: string;
+  email: string;
+  display_name: string;
+  avatar_url?: string | null;
+  role: "owner" | "member";
+  joined_at: string;
+}
+
+/** Organizations and teams the signed-in user belongs to. Guests get []. */
+export async function fetchOrganizations(
+  auth?: SessionAuth
+): Promise<RemoteOrganization[] | null> {
+  try {
+    const res = await fetchWithTimeout(`${ENV.apiUrl}/organizations`, {
+      method: "GET",
+      headers: authHeaders(auth),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { organizations?: RemoteOrganization[] };
+    return Array.isArray(data.organizations) ? data.organizations : [];
+  } catch {
+    return null;
+  }
+}
+
+export async function createOrganization(
+  name: string,
+  auth?: SessionAuth
+): Promise<RemoteOrganization | null> {
+  try {
+    const res = await fetchWithTimeout(`${ENV.apiUrl}/organizations`, {
+      method: "POST",
+      headers: { ...authHeaders(auth), "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { organization?: RemoteOrganization };
+    return data.organization ? { ...data.organization, teams: [] } : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function createTeam(
+  orgId: string,
+  name: string,
+  auth?: SessionAuth
+): Promise<RemoteTeam | null> {
+  try {
+    const res = await fetchWithTimeout(
+      `${ENV.apiUrl}/organizations/${orgId}/teams`,
+      {
+        method: "POST",
+        headers: { ...authHeaders(auth), "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      }
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as { team?: RemoteTeam };
+    return data.team ? { ...data.team, role: "owner" } : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchTeamMembers(
+  orgId: string,
+  teamId: string,
+  auth?: SessionAuth
+): Promise<RemoteTeamMember[] | null> {
+  try {
+    const res = await fetchWithTimeout(
+      `${ENV.apiUrl}/organizations/${orgId}/teams/${teamId}/members`,
+      { method: "GET", headers: authHeaders(auth) }
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as { members?: RemoteTeamMember[] };
+    return Array.isArray(data.members) ? data.members : [];
+  } catch {
+    return null;
+  }
+}
+
+export async function inviteTeamMember(
+  orgId: string,
+  teamId: string,
+  email: string,
+  auth?: SessionAuth
+): Promise<{ ok: boolean; status: number }> {
+  try {
+    const res = await fetchWithTimeout(
+      `${ENV.apiUrl}/organizations/${orgId}/teams/${teamId}/members`,
+      {
+        method: "POST",
+        headers: { ...authHeaders(auth), "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      }
+    );
+    return { ok: res.ok, status: res.status };
+  } catch {
+    return { ok: false, status: 0 };
+  }
+}
+
+export interface OffboardSummary {
+  teams: number;
+  shares: number;
+  workspaces: number;
+}
+
+export interface OffboardResult {
+  summary: OffboardSummary;
+}
+
+/**
+ * Remove a person from every team in an organization, revoke their shares there,
+ * and hand back any team workspace they owned. Returns null when not permitted.
+ */
+export async function offboardOrganizationMember(
+  orgId: string,
+  userId: string,
+  auth?: SessionAuth
+): Promise<OffboardResult | null> {
+  try {
+    const res = await fetchWithTimeout(
+      `${ENV.apiUrl}/organizations/${orgId}/offboard/${userId}`,
+      { method: "POST", headers: authHeaders(auth) }
+    );
+    if (!res.ok) return null;
+    return (await res.json()) as OffboardResult;
+  } catch {
+    return null;
+  }
+}
+
+export async function removeTeamMember(
+  orgId: string,
+  teamId: string,
+  userId: string,
+  auth?: SessionAuth
+): Promise<boolean> {
+  try {
+    const res = await fetchWithTimeout(
+      `${ENV.apiUrl}/organizations/${orgId}/teams/${teamId}/members/${userId}`,
+      { method: "DELETE", headers: authHeaders(auth) }
+    );
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
 export async function syncTaskCreate(
   task: TaskItem,
   auth?: SessionAuth
@@ -326,6 +540,22 @@ export async function syncTaskDelete(
   }
 }
 
+/** Restore a soft-deleted task (and its sub-task subtree). */
+export async function restoreTask(
+  taskId: string,
+  auth?: SessionAuth
+): Promise<boolean> {
+  try {
+    const res = await fetchWithTimeout(
+      `${ENV.apiUrl}/tasks/${taskId}/restore`,
+      { method: "POST", headers: authHeaders(auth) }
+    );
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function createWorkspace(
   name: string,
   icon: string,
@@ -347,4 +577,118 @@ export async function createWorkspace(
     if (err instanceof Error) throw err;
     throw new Error("Could not reach the backend to create this workspace.");
   }
+}
+
+export async function fetchNotes(
+  workspaceId: string,
+  auth?: SessionAuth
+): Promise<Note[] | null> {
+  try {
+    const res = await fetchWithTimeout(
+      `${ENV.apiUrl}/notes?workspaceId=${encodeURIComponent(workspaceId)}`,
+      { headers: authHeaders(auth) }
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as { notes?: Note[] };
+    return data.notes ?? [];
+  } catch {
+    return null;
+  }
+}
+
+export async function createNote(
+  input: {
+    workspaceId: string;
+    title?: string;
+    icon?: string;
+    blocks?: NoteBlock[];
+  },
+  auth?: SessionAuth
+): Promise<Note | null> {
+  try {
+    const res = await fetchWithTimeout(`${ENV.apiUrl}/notes`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeaders(auth) },
+      body: JSON.stringify(input),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { note?: Note };
+    return data.note ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function updateNote(
+  noteId: string,
+  patch: Partial<Pick<Note, "title" | "icon" | "blocks" | "position">>,
+  auth?: SessionAuth
+): Promise<Note | null> {
+  try {
+    const res = await fetchWithTimeout(`${ENV.apiUrl}/notes/${noteId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", ...authHeaders(auth) },
+      body: JSON.stringify(patch),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { note?: Note };
+    return data.note ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteNote(
+  noteId: string,
+  auth?: SessionAuth
+): Promise<boolean> {
+  try {
+    const res = await fetchWithTimeout(`${ENV.apiUrl}/notes/${noteId}`, {
+      method: "DELETE",
+      headers: authHeaders(auth),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Uploads an image for a note and returns a URL usable as an image block src.
+ *
+ * The note id is required by the API: it is how the image can be found again
+ * and deleted with the note, so an image is never uploaded loose.
+ */
+export async function uploadNoteImage(
+  workspaceId: string,
+  noteId: string,
+  file: File,
+  auth?: SessionAuth
+): Promise<string | null> {
+  try {
+    const data = await fileToBase64(file);
+    const res = await fetchWithTimeout(`${ENV.apiUrl}/notes/images`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeaders(auth) },
+      body: JSON.stringify({ workspaceId, noteId, mimeType: file.type, data }),
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { image?: { url?: string } };
+    const url = body.image?.url;
+    return url ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result ?? "");
+      resolve(result.slice(result.indexOf(",") + 1));
+    };
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
 }

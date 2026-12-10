@@ -57,8 +57,8 @@ taskDependenciesRouter.post(
       if (!scope) {
         throw new HttpError(401, 'Unauthorized');
       }
-      await assertTaskAccess(taskId, scope);
-      await assertTaskAccess(dependsOnId, scope);
+      await assertTaskAccess(taskId, scope, 'edit');
+      await assertTaskAccess(dependsOnId, scope, 'edit');
 
       if (taskId === dependsOnId) {
         throw new HttpError(400, 'A task cannot depend on itself');
@@ -91,7 +91,7 @@ taskDependenciesRouter.delete(
       if (!scope) {
         throw new HttpError(401, 'Unauthorized');
       }
-      await assertTaskAccess(taskId, scope);
+      await assertTaskAccess(taskId, scope, 'edit');
 
       await query(
         'DELETE FROM task_dependencies WHERE task_id = $1 AND depends_on_id = $2',

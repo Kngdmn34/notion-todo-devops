@@ -1,6 +1,6 @@
-# Notion Todo — Frontend (Next.js)
+# Nofira — Frontend (Next.js)
 
-Minimal, Notion-inspired collaborative To-Do UI built with Next.js App Router, TypeScript, and Tailwind CSS.
+Calm, collaborative task workspace built with Next.js App Router, TypeScript, and Tailwind CSS.
 
 ## Local Configuration
 

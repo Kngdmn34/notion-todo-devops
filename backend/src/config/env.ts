@@ -31,6 +31,12 @@ const envSchema = z.object({
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60000),
   RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().positive().default(120),
   GUEST_SESSION_MINT_MAX: z.coerce.number().int().positive().default(10),
+  /**
+   * Test-only: raises the guest-mint ceiling so an automated suite can create
+   * identities freely. Off by default and refused in production, because it
+   * removes the only limit on anonymous identity creation.
+   */
+  TEST_MODE: booleanString.default('false'),
 
   POSTGRES_HOST: z.string().default('127.0.0.1'),
   POSTGRES_PORT: z.coerce.number().int().positive().default(5432),
@@ -60,6 +66,11 @@ const parsed = envSchema.safeParse(process.env);
 
 if (!parsed.success) {
   console.error('Invalid environment configuration:', parsed.error.flatten().fieldErrors);
+  process.exit(1);
+}
+
+if (parsed.data.NODE_ENV === 'production' && parsed.data.TEST_MODE) {
+  console.error('Refusing to start: TEST_MODE must never be enabled in production.');
   process.exit(1);
 }
 
