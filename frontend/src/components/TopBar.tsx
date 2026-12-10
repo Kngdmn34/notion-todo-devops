@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
   BookOpen,
@@ -8,6 +9,7 @@ import {
   Menu,
   Moon,
   RefreshCw,
+  Settings,
   Sun,
   Table2,
   UserPlus,
@@ -36,7 +38,7 @@ interface TopBarProps {
   onOpenCapacity: () => void;
   onOpenNotes: () => void;
   isDarkMode: boolean;
-  toggleTheme: () => void;
+  onSetTheme: (mode: "light" | "dark") => void;
   syncStatus: { pending: number; synced: boolean };
 }
 
@@ -68,15 +70,41 @@ export function TopBar({
   onOpenCapacity,
   onOpenNotes,
   isDarkMode,
-  toggleTheme,
+  onSetTheme,
   syncStatus,
 }: TopBarProps) {
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
   const syncState =
     syncStatus.pending > 0
       ? "pending"
       : health.reachable
       ? "on"
       : "off";
+
+  // The toolbar's backdrop-filter creates a containing block for fixed
+  // children, so the popover is anchored and dismissed via a document
+  // listener instead of a fixed backdrop.
+  useEffect(() => {
+    if (!settingsOpen) return;
+
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) {
+        setSettingsOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSettingsOpen(false);
+    };
+
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [settingsOpen]);
 
   return (
     <header className="toolbar" data-access-role={workspace.accessRole}>
@@ -110,7 +138,7 @@ export function TopBar({
         </div>
       </div>
 
-      <div className="flex items-center gap-1.5">
+      <div className="relative flex items-center gap-1.5" ref={menuRef}>
         <div
           className="segmented hidden sm:inline-flex"
           role="tablist"
@@ -149,68 +177,125 @@ export function TopBar({
           })}
         </div>
 
-        <button
-          type="button"
-          title={
-            syncStatus.pending > 0
-              ? `${syncStatus.pending} change${
-                  syncStatus.pending === 1 ? "" : "s"
-                } pending sync`
-              : "All changes synced"
-          }
-          className="tool-btn !px-2.5"
-        >
-          <span className="live-dot" data-state={syncState} />
-          <span className="hidden text-[11px] text-[var(--ink-2)] lg:inline">
-            {syncStatus.pending > 0 ? "Syncing" : "Synced"}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onRefreshHealth}
-          title="Re-check backend API health"
-          className="tool-btn hidden !px-2.5 sm:inline-flex"
-        >
-          <span
-            className="h-[7px] w-[7px] shrink-0 rounded-full"
-            style={{
-              background: health.reachable
-                ? "var(--accent)"
-                : "var(--warning)",
-              boxShadow: health.reachable
-                ? "0 0 0 2px var(--accent-glow)"
-                : "0 0 0 2px rgba(255, 159, 10, 0.16)",
-            }}
-          />
-          <span className="hidden text-[11px] text-[var(--ink-2)] md:inline">
-            {health.statusText}
-          </span>
-          <motion.span
-            animate={{ rotate: health.reachable ? 0 : 360 }}
-            transition={{
-              duration: 0.6,
-              repeat: health.reachable ? 0 : Infinity,
-              ease: "linear",
-            }}
-            className="flex text-[var(--ink-3)]"
+        <div>
+          <button
+            type="button"
+            onClick={() => setSettingsOpen((open) => !open)}
+            title="Settings"
+            aria-label="Settings"
+            aria-haspopup="dialog"
+            aria-expanded={settingsOpen}
+            className={`icon-btn ${
+              settingsOpen ? "bg-[var(--hover)] text-[var(--ink)]" : ""
+            }`}
           >
-            <RefreshCw className="h-3 w-3" />
-          </motion.span>
-        </button>
+            <Settings className="h-4 w-4" />
+          </button>
 
-        <button
-          type="button"
-          onClick={toggleTheme}
-          title={isDarkMode ? "Switch to light mode" : "Switch to dark mode"}
-          className="icon-btn"
-        >
-          {isDarkMode ? (
-            <Sun className="h-4 w-4 text-[#f5b73c]" />
-          ) : (
-            <Moon className="h-4 w-4" />
-          )}
-        </button>
+          {settingsOpen ? (
+            <div
+              role="dialog"
+              aria-label="Settings"
+              className="absolute right-0 top-[38px] z-40 w-[248px] max-w-[calc(100vw-16px)] rounded-xl border border-[var(--hairline-strong)] bg-[var(--panel-solid)] p-3 shadow-[0_18px_38px_-16px_rgba(0,0,0,0.45)]"
+            >
+              <p className="text-[10px] font-medium uppercase tracking-[0.08em] text-[var(--ink-3)]">
+                Appearance
+              </p>
+              <div className="segmented mt-1.5 w-full">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSetTheme("light");
+                  }}
+                  aria-pressed={!isDarkMode}
+                  aria-label="Switch to light mode"
+                  data-active={!isDarkMode}
+                  className="segmented-item relative flex-1 justify-center"
+                >
+                  {!isDarkMode ? (
+                    <span className="segmented-pill" aria-hidden="true" />
+                  ) : null}
+                  <span className="relative z-10 flex items-center gap-1.5">
+                    <Sun className="h-3.5 w-3.5" />
+                    Light
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSetTheme("dark");
+                  }}
+                  aria-pressed={isDarkMode}
+                  aria-label="Switch to dark mode"
+                  data-active={isDarkMode}
+                  className="segmented-item relative flex-1 justify-center"
+                >
+                  {isDarkMode ? (
+                    <span className="segmented-pill" aria-hidden="true" />
+                  ) : null}
+                  <span className="relative z-10 flex items-center gap-1.5">
+                    <Moon className="h-3.5 w-3.5" />
+                    Dark
+                  </span>
+                </button>
+              </div>
+
+              <div className="mt-3 overflow-hidden rounded-lg border border-[var(--hairline)]">
+                <div className="flex items-center justify-between gap-2 px-2.5 py-2">
+                  <span className="flex items-center gap-2 text-[11.5px] text-[var(--ink-2)]">
+                    <span className="live-dot" data-state={syncState} />
+                    Sync
+                  </span>
+                  <span className="text-[11px] font-medium text-[var(--ink)]">
+                    {syncStatus.pending > 0
+                      ? `${syncStatus.pending} pending`
+                      : "Synced"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 border-t border-[var(--hairline)] px-2.5 py-1.5">
+                  <span className="flex min-w-0 items-center gap-2 text-[11.5px] text-[var(--ink-2)]">
+                    <span
+                      className="h-[7px] w-[7px] shrink-0 rounded-full"
+                      style={{
+                        background: health.reachable
+                          ? "var(--accent)"
+                          : "var(--warning)",
+                        boxShadow: health.reachable
+                          ? "0 0 0 2px var(--accent-glow)"
+                          : "0 0 0 2px rgba(255, 159, 10, 0.16)",
+                      }}
+                    />
+                    API
+                  </span>
+                  <span className="flex min-w-0 items-center gap-1">
+                    <span className="truncate text-[11px] font-medium text-[var(--ink)]">
+                      {health.statusText}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={onRefreshHealth}
+                      title="Re-check backend API health"
+                      aria-label="Re-check backend API health"
+                      className="icon-btn !h-6 !w-6"
+                    >
+                      <motion.span
+                        animate={{ rotate: health.reachable ? 0 : 360 }}
+                        transition={{
+                          duration: 0.6,
+                          repeat: health.reachable ? 0 : Infinity,
+                          ease: "linear",
+                        }}
+                        className="flex text-[var(--ink-3)]"
+                      >
+                        <RefreshCw className="h-3 w-3" />
+                      </motion.span>
+                    </button>
+                  </span>
+                </div>
+              </div>
+            </div>
+          ) : null}
+        </div>
 
         <button
           type="button"
